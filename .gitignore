@@ -1,12 +1,55 @@
-# 中间产物与临时文件
-__pycache__/
-*.pyc
-*备份.html
-.dsh-office-*/
-.browser/
-node_modules/
+# Local runtime, data and credentials
+.local/
+.env
+.env.*
+!.env.example
+credentials.json
+accounts.properties
+db.properties
+*.p12
+*.pfx
+*.pem
+*.key
+*.jks
+*.keystore
+*.dump
+*.sqlite*
+*.db
+*.bak
 
-# 系统与 Office 临时文件
+# Dependencies, builds and test output
+node_modules/
+dist/
+target/
+coverage/
+playwright-report/
+test-results/
+*.log
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.iml
+.DS_Store
 Thumbs.db
-desktop.ini
-~$*
+
+# Internal material and unpublished samples
+/docs/sources/
+/docs/acceptance/
+/docs/management/
+/docs/STATUS.md
+/docs/TASKS.md
+/AGENTS.md
+/项目地图.md
+/项目现状审计与重构路线.md
+.codex/
+*.docx
+*.pdf
+*.zip
+*.tar
+*.tar.gz

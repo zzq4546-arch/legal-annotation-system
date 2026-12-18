@@ -1,0 +1,95 @@
+/* 统一的动态体验：只在完整动效下运行，保留 M6-04 已验证的侧栏定位与浮层反向能力。 */
+@keyframes page-enter { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+@keyframes surface-in { from { opacity: 0; translate: 0 5px; } to { opacity: 1; translate: 0 0; } }
+@keyframes menu-in { from { opacity: 0; translate: 0 -5px; scale: .97; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes mark-in { from { opacity: 0; translate: 0 -4px; scale: .94; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes row-in { from { opacity: 0; translate: 0 5px; } to { opacity: 1; translate: 0 0; } }
+@keyframes locate-pulse { 0% { box-shadow: 0 0 0 0 var(--focus-ring); } 32% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes save-spin { to { rotate: 360deg; } }
+@keyframes check-draw { to { stroke-dashoffset: 0; } }
+@keyframes save-badge { from { opacity: .2; scale: .72; } 60% { scale: 1.06; } to { opacity: 1; scale: 1; } }
+@keyframes segment-add { from { background-color: transparent; box-shadow: inset 0 -1px transparent; } }
+@keyframes segment-select { from { box-shadow: inset 0 -2px var(--segment-selected-line), 0 0 0 4px var(--focus-ring); } to { box-shadow: inset 0 -2px var(--segment-selected-line), 0 0 0 0 transparent; } }
+@keyframes row-select { from { box-shadow: inset 2px 0 var(--accent), 0 0 0 2px var(--focus-ring); } to { box-shadow: inset 2px 0 var(--accent), 0 0 0 0 transparent; } }
+@keyframes mark-frame-draw { from { stroke-dashoffset: 160; } to { stroke-dashoffset: 0; } }
+@keyframes mark-link-draw { from { stroke-dashoffset: 110; } to { stroke-dashoffset: 0; } }
+@keyframes mark-rule-draw { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
+@keyframes mark-pop { from { opacity: 0; scale: .35; } to { opacity: 1; scale: 1; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="full"] .page { animation: page-enter var(--dur-page) var(--ease-out) both; }
+  html[data-motion="full"] .login-panel { animation: surface-in 320ms 80ms var(--ease-out) both; }
+  html[data-motion="full"] .login-story :is(.login-kicker, .login-title, .login-lead) { animation: surface-in 300ms var(--ease-out) both; }
+  html[data-motion="full"] .login-story .login-kicker { animation-delay: 70ms; }
+  html[data-motion="full"] .login-story .login-title { animation-delay: 120ms; }
+  html[data-motion="full"] .login-story .login-lead { animation-delay: 180ms; }
+  html[data-motion="full"] .home-brief { animation: surface-in 280ms var(--ease-out) both; }
+  html[data-motion="full"] .shelves article, html[data-motion="full"] .file-row { animation: row-in var(--dur-base) var(--ease-out) both; }
+  html[data-motion="full"] .shelves article:nth-child(2) { animation-delay: 35ms; }
+  html[data-motion="full"] .shelves article:nth-child(3) { animation-delay: 70ms; }
+  html[data-motion="full"] .shelves article:nth-child(n+4) { animation-delay: 95ms; }
+  html[data-motion="full"] .settings-content, html[data-motion="full"] .task-preview.reveal { animation: surface-in var(--dur-base) var(--ease-out) both; }
+  html[data-motion="full"] .file-error, html[data-motion="full"] .submit-confirm { animation: mark-in var(--dur-base) var(--ease-out) both; }
+  html[data-motion="full"] .segment-row { animation: row-in var(--dur-base) var(--ease-out) both; }
+  html[data-motion="full"] .segment-row[data-selected="true"] { animation: row-select 320ms var(--ease-out) both; }
+  html[data-motion="full"] .segment-text .saved-segment { animation: segment-add 460ms var(--ease-out) both; }
+  html[data-motion="full"] .segment-text .selected-segment { animation: segment-select 420ms var(--ease-out) both; }
+  html[data-motion="full"] .save-state[data-tone="saved"] .save-check { animation: save-badge 480ms var(--ease-out) both; }
+  html[data-motion="full"] .save-state[data-tone="saved"] .save-check svg path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: check-draw 360ms 90ms var(--ease-out) forwards; }
+  html[data-motion="full"] .brand-mark.is-animated .mark-frame { stroke-dasharray: 160; animation: mark-frame-draw 520ms var(--ease-out) both; }
+  html[data-motion="full"] .brand-mark.is-animated .mark-link { stroke-dasharray: 110; animation: mark-link-draw 480ms 120ms var(--ease-out) both; }
+  html[data-motion="full"] .brand-mark.is-animated .mark-rule { stroke-dasharray: 12; animation: mark-rule-draw 300ms 480ms var(--ease-out) both; }
+  html[data-motion="full"] .brand-mark.is-animated .mark-claim { transform-box: fill-box; transform-origin: center; animation: mark-pop 300ms 360ms var(--ease-out) both; }
+  html[data-motion="full"] .brand-mark.is-animated .mark-node-a { transform-box: fill-box; transform-origin: center; animation: mark-pop 280ms 450ms var(--ease-out) both; }
+  html[data-motion="full"] .brand-mark.is-animated .mark-node-b { transform-box: fill-box; transform-origin: center; animation: mark-pop 280ms 520ms var(--ease-out) both; }
+  html[data-motion="full"] .shelves article button svg, html[data-motion="full"] .home-actions button svg { transition: transform var(--dur-hover) var(--ease-standard); }
+  html[data-motion="full"] .shelves article:hover button svg, html[data-motion="full"] .home-actions button:hover svg { transform: translateX(2px); }
+  html[data-motion="full"] .rail .nav-item svg { transition: color var(--dur-hover) var(--ease-standard), transform var(--dur-hover) var(--ease-standard); }
+  html[data-motion="full"] .rail .nav-item:hover svg { transform: translateY(-1px); }
+  html[data-motion="full"] .file-picker[data-dragging="true"] .file-drop-icon { transform: translateY(-2px); }
+  html[data-motion="full"] .file-drop-icon { transition: transform var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-standard); }
+
+  /* 浮层：关闭时保留 DOM 到过渡结束；useLayer 在动画结束后卸载，快速反向点击会直接从当前帧折返。 */
+  html[data-motion="full"] .settings-backdrop, html[data-motion="full"] .drawer-layer { transition: opacity var(--dur-base) var(--ease-standard); }
+  html[data-motion="full"] .settings-dialog { transition: translate var(--dur-base) var(--ease-out), scale var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); }
+  html[data-motion="full"] .drawer-panel { transition: translate var(--dur-layout) var(--ease-out); }
+  html[data-motion="full"] .settings-backdrop[inert], html[data-motion="full"] .drawer-layer[inert] { opacity: 0; transition-duration: var(--dur-fast); }
+  html[data-motion="full"] .settings-backdrop[inert] .settings-dialog { translate: 0 6px; scale: .975; opacity: 0; transition: translate var(--dur-fast) var(--ease-standard), scale var(--dur-fast) var(--ease-standard), opacity var(--dur-fast) var(--ease-standard); }
+  html[data-motion="full"] .drawer-layer[inert] .drawer-panel { translate: -22px; transition: translate var(--dur-fast) var(--ease-standard); }
+  html[data-motion="full"] .menu-panel { transition: opacity var(--dur-fast), translate var(--dur-fast) var(--ease-out), scale var(--dur-fast) var(--ease-out); }
+  html[data-motion="full"] .menu-panel[inert] { opacity: 0; translate: 0 -4px; scale: .98; }
+  html[data-motion="full"] .rail-foot .menu-panel[inert] { translate: 0 4px; }
+  html[data-motion="full"] .switcher {
+    opacity: 0; translate: 0 -5px; scale: .98;
+    transition: opacity var(--dur-base), translate var(--dur-base) var(--ease-out), scale var(--dur-base) var(--ease-out),
+      display var(--dur-base) allow-discrete, overlay var(--dur-base) allow-discrete;
+  }
+  html[data-motion="full"] .switcher[open] { opacity: 1; translate: none; scale: 1; }
+  @starting-style {
+    html[data-motion="full"] .settings-backdrop, html[data-motion="full"] .drawer-layer, html[data-motion="full"] .switcher[open] { opacity: 0; }
+    html[data-motion="full"] .settings-dialog { translate: 0 10px; scale: .97; opacity: 0; }
+    html[data-motion="full"] .drawer-panel { translate: -32px; }
+    html[data-motion="full"] .menu-panel { opacity: 0; translate: 0 -5px; scale: .97; }
+    html[data-motion="full"] .rail-foot .menu-panel { translate: 0 5px; }
+    html[data-motion="full"] .switcher[open] { translate: 0 -5px; scale: .98; }
+  }
+}
+
+html[inert]:is(.drawer-layer, .settings-backdrop, .menu-panel) { pointer-events: none; }
+
+/* 减少动效：保留颜色/透明度等必要状态变化，取消位移、缩放和循环动画。 */
+html[data-motion="reduced"] *, html[data-motion="reduced"] *::before, html[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition-property: color, background-color, border-color, opacity !important;
+  transition-duration: 80ms !important; transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion="full"] *, html[data-motion="full"] *::before, html[data-motion="full"] *::after {
+    animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  }
+  .shelves article:hover { transform: none; }
+}

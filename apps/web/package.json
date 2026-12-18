@@ -1,0 +1,28 @@
+{
+  "name": "legal-annotation-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "db": "node dev-db.mjs",
+    "smoke": "node smoke.mjs",
+    "test": "node --test reasoning-range.test.mjs segments.test.mjs segmentation-edits.test.mjs draft-sync.test.mjs relations.test.mjs complexity.test.mjs admin-complexity.test.mjs file-rules.test.mjs preferences.test.mjs ui-copy.test.mjs routes.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "embedded-postgres": "17.10.0-beta.17",
+    "pg": "8.23.1",
+    "playwright-core": "1.60.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  }
+}

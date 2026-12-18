@@ -1,0 +1,4494 @@
+openapi: "3.1.1"
+info:
+  title: "法律论证标注系统 · 首条流程 API"
+  version: "1.1.0"
+  description: "单份 TXT、PDF、DOCX 或粘贴正文，两个独立标注账号和一位主裁。标注图使用现有 2.0 Schema。身份和 CSRF 通过服务端会话绑定。"
+servers:
+  -
+    url: "/api/v1"
+    description: "同域 API 前缀"
+security:
+  -
+    sessionCookie: []
+tags:
+  -
+    name: "会话"
+  -
+    name: "文书与指南"
+  -
+    name: "任务"
+  -
+    name: "标注"
+  -
+    name: "审查"
+  -
+    name: "成果"
+  - name: "教学"
+paths:
+  "/health/live":
+    servers: [{url: "/"}]
+    get:
+      operationId: "getLiveness"
+      summary: "应用是否存活"
+      security: []
+      responses:
+        "200":
+          description: "通过"
+          content:
+            application/json:
+              schema: {type: object, required: [status], additionalProperties: false, properties: {status: {const: UP}}}
+              example: {status: UP}
+        "503":
+          description: "暂不可用"
+          content:
+            application/json:
+              schema: {type: object, required: [status], additionalProperties: false, properties: {status: {const: DOWN}}}
+              example: {status: DOWN}
+  "/health/ready":
+    servers: [{url: "/"}]
+    get:
+      operationId: "getReadiness"
+      summary: "应用、数据库与迁移版本是否就绪"
+      security: []
+      responses:
+        "200":
+          description: "通过"
+          content:
+            application/json:
+              schema: {type: object, required: [status], additionalProperties: false, properties: {status: {const: UP}}}
+              example: {status: UP}
+        "503":
+          description: "暂不可用"
+          content:
+            application/json:
+              schema: {type: object, required: [status], additionalProperties: false, properties: {status: {const: DOWN}}}
+              example: {status: DOWN}
+  "/auth/csrf":
+    get:
+      operationId: "getCsrf"
+      tags: ["会话"]
+      summary: "领取 CSRF 令牌"
+      description: "登录前调用，并在会话轮换或重新登录后再调用。令牌与当前会话绑定。"
+      security: []
+      responses:
+        "200":
+          description: "CSRF 令牌。"
+          headers:
+            Set-Cookie: {"$ref":"#/components/headers/SessionCookie"}
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/CsrfToken"}
+  "/auth/login":
+    post:
+      operationId: "login"
+      tags: ["会话"]
+      summary: "登录"
+      description: "验证账号密码并轮换会话标识。客户端随后重新获取 CSRF 令牌。"
+      security: []
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/LoginRequest"}
+      responses:
+        "204":
+          description: "已登录。"
+          headers:
+            Set-Cookie: {"$ref":"#/components/headers/SessionCookie"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  "/auth/password":
+    post:
+      operationId: "redeemAccountCode"
+      tags: ["会话"]
+      summary: "首次设置或重置密码，撤销旧会话"
+      security: []
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              additionalProperties: false
+              required: [login, password, code]
+              properties:
+                login: {type: string, minLength: 1, maxLength: 120}
+                password: {type: string, minLength: 12, maxLength: 1024}
+                code: {type: string, pattern: "^[0-9a-f]{64}$"}
+      responses:
+        "204": {description: "已设置密码，需重新登录。"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  "/auth/logout":
+    post:
+      operationId: "logout"
+      tags: ["会话"]
+      summary: "退出"
+      description: "失效当前会话并清除会话 Cookie。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      responses:
+        "204":
+          description: "已退出。"
+          headers:
+            Set-Cookie: {"$ref":"#/components/headers/SessionCookie"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+  "/me":
+    get:
+      operationId: "getMe"
+      tags: ["会话"]
+      summary: "查看本人、可访问项目和已加入班级"
+      description: "按会话身份分别查询项目权限与本人有效班级。学生加入班级无需项目权限。"
+      responses:
+        "200":
+          description: "当前账号。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Me"}
+              example:
+                user_id: "d5a65efb-2c67-4853-a1fe-ad407c84cc86"
+                login: "student_a"
+                projects: []
+                classes:
+                  - {class_id: "6a13b253-a37f-48e5-8db8-c246c88099b1", name: "秋季一班", teacher: "teacher_a"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+  "/projects/{projectId}/members":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    get:
+      operationId: "listProjectMembers"
+      tags: ["任务"]
+      summary: "选择分派人员"
+      description: "项目负责人查询可用成员及角色能力，分派时服务端再次验证。"
+      parameters:
+        - {"$ref":"#/components/parameters/Limit"}
+        - {"$ref":"#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "项目成员。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/MemberPage"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+    put:
+      operationId: "updateMember"
+      tags: ["任务"]
+      summary: "按完整账号和原能力调整权限，空能力集撤权"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/MemberChange"}
+            example: {"login": "annotator_a", "previous": ["ANNOTATE"], "capabilities": ["ANNOTATE", "LEAD_REVIEW"]}
+      responses:
+        "200":
+          description: "按完整账号和原能力调整权限，空能力集撤权成功。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Member"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/classes":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    get:
+      operationId: listClasses
+      tags: ["教学"]
+      summary: "教师分页查询自己在本项目创建的班级"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "按建班时间倒序。"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Classroom"}}
+                  next_cursor: {type: [string, "null"]}
+              example: {items: [], next_cursor: null}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+    post:
+      operationId: createClass
+      tags: ["教学"]
+      summary: "有 TEACH 权限的教师创建班级，同一项目内本人班名唯一"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 100}
+            example: {name: "秋季一班"}
+      responses:
+        "201":
+          description: "建班成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Classroom"}
+              example: {class_id: "6a13b253-a37f-48e5-8db8-c246c88099b1", name: "秋季一班"}
+        "200":
+          description: "原键重试。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Classroom"}
+              example: {class_id: "6a13b253-a37f-48e5-8db8-c246c88099b1", name: "秋季一班"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/classes/{classId}/members":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - name: classId
+        in: path
+        required: true
+        schema: {$ref: "#/components/schemas/Uuid"}
+    get:
+      operationId: getClassRoster
+      tags: ["教学"]
+      summary: "建班教师读取完整名单"
+      responses:
+        "200":
+          description: "当前名单与版本。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClassRoster"}
+              example: {revision: "b91cf335-7c57-42a3-a61f-170715211c0f", students: ["student_a"]}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+    put:
+      operationId: setEnrollment
+      tags: ["教学"]
+      summary: "建班教师按名单版本添加或移出一个账号，目标已达成则直接返回"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [login, enrolled, revision]
+              properties:
+                login: {type: string, minLength: 1, maxLength: 120}
+                enrolled: {type: boolean}
+                revision: {$ref: "#/components/schemas/Uuid"}
+            example: {login: "student_a", enrolled: true, revision: "09adb76b-2de3-41ea-9d07-b5915e308dde"}
+      responses:
+        "200":
+          description: "当前名单与版本。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClassRoster"}
+              example: {revision: "b91cf335-7c57-42a3-a61f-170715211c0f", students: ["student_a"]}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/example-sources":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    get:
+      operationId: listExampleSources
+      tags: ["教学"]
+      summary: "教师选择已签发定稿"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ResultPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/example-sources/{resultId}":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: resultId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: previewExample
+      tags: ["教学"]
+      summary: "预览说理范围和指南"
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeMaterial"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/examples":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    post:
+      operationId: publishExamples
+      tags: ["教学"]
+      summary: "生成不可改写的样例和答案并整批发布"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ExamplePublication"}
+            example: {"class_id":"6a13b253-a37f-48e5-8db8-c246c88099b1","title":"说理练习","result_ids":["9f8dcc62-2ce1-4c2f-b703-35a9fd2f4ab8"],"opens_at":"2026-12-13T09:00:00+08:00","closes_at":"2026-12-20T09:00:00+08:00","release_policy":"AFTER_SUBMISSION"}
+      responses:
+        "201":
+          description: "首次创建成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExampleBatch"}
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExampleBatch"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/classes/{classId}/examples":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: classId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: publishedExamples
+      tags: ["教学"]
+      summary: "教师查看本人班级的发布记录"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExamplePage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/practice/classes/{classId}/examples":
+    parameters:
+      - {in: path, name: classId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: studentExamples
+      tags: ["教学"]
+      summary: "本人班级的样例摘要，含预告和截止状态"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExamplePage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  "/practice/examples/{exampleId}":
+    parameters:
+      - {in: path, name: exampleId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: openExample
+      tags: ["教学"]
+      summary: "在班学生仅在开放期间读取说理正文和指南"
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeMaterial"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/practice/examples/{exampleId}/attempts":
+    parameters:
+      - {in: path, name: exampleId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: beginPractice
+      tags: ["教学"]
+      summary: "首次开始或继续本人的当前草稿，已交卷请使用重试接口"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      responses:
+        "201":
+          description: "首次创建成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AttemptId"}
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AttemptId"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+  "/practice/attempts/{attemptId}":
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: readPractice
+      tags: ["教学"]
+      summary: "读取本人的开放期草稿或已交卷的只读副本"
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          headers:
+            ETag: {$ref: "#/components/headers/DraftETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeAttempt"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      operationId: savePractice
+      tags: ["教学"]
+      summary: "整体保存个人副本，按强 ETag 校验当前版本，服务端重算改文映射"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/DraftMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PracticeEdit"}
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          headers:
+            ETag: {$ref: "#/components/headers/DraftETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeAttempt"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "412": {$ref: "#/components/responses/PracticeConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+        "428": {$ref: "#/components/responses/PreconditionRequired"}
+  "/practice/examples/{exampleId}/history":
+    parameters:
+      - {in: path, name: exampleId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: practiceHistory
+      tags: ["教学"]
+      summary: "按次数倒序读取本人练习历史"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeHistory"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/practice/attempts/{attemptId}/submit":
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: submitPractice
+      tags: ["教学"]
+      summary: "交卷并冻结当前修订，以原强标签重发可取回同一回执"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/DraftMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PracticeConfirmation"}
+            example: {diagram_confirmed: true}
+      responses:
+        "201":
+          description: "首次创建成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeReceipt"}
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeReceipt"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "412": {$ref: "#/components/responses/PracticeConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+        "428": {$ref: "#/components/responses/PreconditionRequired"}
+  "/practice/attempts/{attemptId}/retry":
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: retryPractice
+      tags: ["教学"]
+      summary: "开放期内根据已交卷尝试创建下一次空白副本，重发返回同一编号"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      responses:
+        "201":
+          description: "首次创建成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AttemptId"}
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AttemptId"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+  "/practice/attempts/{attemptId}/feedback":
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: readPracticeFeedback
+      tags: ["教学"]
+      summary: "仅本人在反馈已开放后读取对照与留言"
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeFeedback"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/practice/attempts/{attemptId}/review-requests":
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: requestPracticeReview
+      tags: ["教学"]
+      summary: "本人在反馈已开放后申请复核"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/PracticeMessageKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PracticeMessageInput"}
+            example: {text: "请核对第二条关系的方向。"}
+      responses:
+        "204":
+          description: "已记录，重发同一内容不会重复追加。"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/examples/{exampleId}/submissions":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: exampleId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: listPracticeSubmissions
+      tags: ["教学"]
+      summary: "发布教师查看班级交卷与待复核状态"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClassSubmissions"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/practice-submissions/{attemptId}":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: attemptId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: readPracticeSubmission
+      tags: ["教学"]
+      summary: "发布教师查看本班已交卷答卷、答案及留言"
+      responses:
+        "200":
+          description: "查询、保存或重试成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PracticeFeedback"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/practice-submissions/{attemptId}/notes":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: attemptId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: addPracticeNote
+      tags: ["教学"]
+      summary: "发布教师添加评语，学生按反馈时机读取"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/PracticeMessageKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PracticeMessageInput"}
+            example: {text: "请核对第二条关系的方向。"}
+      responses:
+        "204":
+          description: "已记录，重发同一内容不会重复追加。"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/guides":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    get:
+      operationId: "listGuides"
+      tags: ["文书与指南"]
+      summary: "选择已发布指南"
+      description: "返回本项目已发布的指南版本。"
+      parameters:
+        - {"$ref":"#/components/parameters/Limit"}
+        - {"$ref":"#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "指南版本。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/GuidePage"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+    post:
+      operationId: "publishGuide"
+      tags: ["任务"]
+      summary: "负责人发布只读指南，原版本同内容重试返回 200"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/GuidePublication"}
+            example: {"version": "试点 2", "content": "独立切分。"}
+      responses:
+        "200":
+          description: "负责人发布只读指南，原版本同内容重试返回 200成功。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Guide"}
+        "201":
+          description: "负责人发布只读指南，原版本同内容重试返回 200成功。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Guide"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/guides/{guideVersionId}":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/GuideVersionId"}
+    get:
+      operationId: "getGuide"
+      tags: ["文书与指南"]
+      summary: "读取指南"
+      description: "返回该版规则、摘要和本人阅读确认状态。"
+      responses:
+        "200":
+          description: "冻结指南。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Guide"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/guides/{guideVersionId}/ack":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/GuideVersionId"}
+    put:
+      operationId: "acknowledgeGuide"
+      tags: ["文书与指南"]
+      summary: "确认已阅读"
+      description: "确认当前账号已阅读指定版本，同人同版本重复确认返回 204。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      responses:
+        "204":
+          description: "已确认。"
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/imports":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    get:
+      operationId: listImports
+      tags: ["文书与指南"]
+      summary: "负责人查看本项目的批次"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "查询成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      operationId: createImport
+      tags: ["文书与指南"]
+      summary: "按上传顺序建立批次和后台作业"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: "#/components/schemas/ImportUpload"}
+      responses:
+        "202":
+          description: "已持久化，等待后台解析。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "200":
+          description: "操作成功或取回同一请求回执。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "413": {$ref: "#/components/responses/UploadTooLarge"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/imports/{batchId}":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: batchId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: readImport
+      tags: ["文书与指南"]
+      summary: "按上传顺序返回各项进度，不含正文和原件"
+      responses:
+        "200":
+          description: "查询成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportItems"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/imports/{batchId}/failures":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: batchId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: listImportFailures
+      tags: ["文书与指南"]
+      summary: "按发生顺序查看失败历史，含旧文件版本"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "查询成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportFailures"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/imports/{batchId}/items/{itemId}":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: batchId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+      - {in: path, name: itemId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: previewImportItem
+      tags: ["文书与指南"]
+      summary: "读取待校正项的提取稿与重复提示"
+      parameters:
+        - {in: query, name: revision, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        "200":
+          description: "查询成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DocumentPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/imports/{batchId}/items/{itemId}/original":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: batchId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+      - {in: path, name: itemId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: downloadImportSource
+      tags: ["文书与指南"]
+      summary: "按当前修订号下载待校正原件附件"
+      parameters:
+        - {in: query, name: revision, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        "200":
+          description: "查询成功。"
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/imports/{batchId}/items/{itemId}/cancel":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: batchId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+      - {in: path, name: itemId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: cancelImportItem
+      tags: ["文书与指南"]
+      summary: "取消未确认项，使旧租约失效"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImportCancel"}
+      responses:
+        "200":
+          description: "操作成功或取回同一请求回执。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/imports/{batchId}/items/{itemId}/confirm":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: batchId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+      - {in: path, name: itemId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: confirmImportItem
+      tags: ["文书与指南"]
+      summary: "冻结校正稿或复用同一项目内原件相同的版本"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImportConfirm"}
+      responses:
+        "201":
+          description: "操作成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "200":
+          description: "操作成功或取回同一请求回执。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/imports/{batchId}/retry":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: batchId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: retryImportItem
+      tags: ["文书与指南"]
+      summary: "重新排队失败或取消项，可替换原件"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: "#/components/schemas/ImportRetry"}
+      responses:
+        "202":
+          description: "已持久化，等待后台解析。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "200":
+          description: "操作成功或取回同一请求回执。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "413": {$ref: "#/components/responses/UploadTooLarge"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/imports/{batchId}/dispatch":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: batchId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: dispatchImport
+      tags: ["文书与指南"]
+      summary: "为已确认项逐份建立双人正式任务，选中项一并成功或回滚"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ImportDispatch"}
+      responses:
+        "201":
+          description: "操作成功。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "200":
+          description: "操作成功或取回同一请求回执。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImportResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/documents/preview":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    post:
+      operationId: "previewDocument"
+      tags: ["文书与指南"]
+      summary: "预览单份 TXT、PDF、DOCX 或粘贴正文"
+      description: "返回提取稿、定位、原件与提取稿摘要和同项目最近重复版本。PDF 或 DOCX 无文字时可人工录入。预览不创建文书。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema: {"$ref":"#/components/schemas/PreviewUpload"}
+      responses:
+        "200":
+          description: "解析预览。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/DocumentPreview"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "413": {"$ref":"#/components/responses/UploadTooLarge"}
+        "503": {"$ref":"#/components/responses/ParserUnavailable"}
+        "415": {"$ref":"#/components/responses/UnsupportedInput"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/documents":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    post:
+      operationId: "freezeDocument"
+      tags: ["文书与指南"]
+      summary: "确认正文范围并冻结版本"
+      description: "重传原件和预览摘要。PDF、DOCX 或校正正文必须提交 extraction_sha256。UTF-16 半开区间相对最终正文。重新解析核对后以同一事务冻结原件、提取稿和正文。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema: {"$ref":"#/components/schemas/DocumentUpload"}
+      responses:
+        "200":
+          description: "相同请求的已有文书。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Document"}
+        "201":
+          description: "已冻结文书。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Document"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "413": {"$ref":"#/components/responses/UploadTooLarge"}
+        "503": {"$ref":"#/components/responses/ParserUnavailable"}
+        "415": {"$ref":"#/components/responses/UnsupportedInput"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+    get:
+      operationId: "listDocuments"
+      tags: ["任务"]
+      summary: "负责人查看已冻结版本"
+      parameters:
+        - {"$ref":"#/components/parameters/Limit"}
+        - {"$ref":"#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "负责人查看已冻结版本成功。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/DocumentPage"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/documents/{documentVersionId}":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/DocumentVersionId"}
+    get:
+      operationId: "readDocument"
+      tags: ["任务"]
+      summary: "负责人回看冻结正文"
+      responses:
+        "200":
+          description: "负责人回看冻结正文成功。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Document"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/documents/{documentVersionId}/extraction":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/DocumentVersionId"}
+    get:
+      operationId: "readDocumentExtraction"
+      tags: ["文书与指南"]
+      summary: "负责人回看冻结时的提取稿与原件位置"
+      responses:
+        "200":
+          description: "位置基于初始提取稿，旧 TXT 使用未校正的冻结正文。"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DocumentExtraction"}
+              example: {parser: "DOCX / 1", text: "案首🙂", locations: [{label: "段落 1", start: 0, end: 4}]}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/documents/{documentVersionId}/original":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/DocumentVersionId"}
+    get:
+      operationId: "downloadDocumentOriginal"
+      tags: ["文书与指南"]
+      summary: "负责人下载经摘要核对的冻结原件"
+      responses:
+        "200":
+          description: "仅作附件下载，按冻结版本编号提供文件名，保留原扩展名。"
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/tasks":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    post:
+      operationId: "createTask"
+      tags: ["任务"]
+      summary: "创建任务并分派"
+      description: "对一个已冻结文书版本和一个已发布指南创建任务、轮次与两个分派。主裁、甲、乙必须是三名不同且角色有效的用户。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/TaskRequest"}
+            example:
+              title: "首条流程验证"
+              document_version_id: "00000000-0000-4000-8000-000000000012"
+              guide_version_id: "00000000-0000-4000-8000-000000000013"
+              annotator_ids: ["00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002"]
+              lead_user_id: "00000000-0000-4000-8000-000000000003"
+      responses:
+        "200":
+          description: "相同请求的已有轮次。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "201":
+          description: "已创建任务及轮次。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/trials":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    post:
+      operationId: "createTrial"
+      tags: ["任务"]
+      summary: "创建单人试标"
+      description: "一名试标员和一名独立主裁，仅供校准，不产生正式定稿。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/TrialRequest"}
+            example:
+              title: "首条流程验证"
+              document_version_id: "00000000-0000-4000-8000-000000000012"
+              guide_version_id: "00000000-0000-4000-8000-000000000013"
+              annotator_id: "00000000-0000-4000-8000-000000000001"
+              reason: "核对跨类型关系"
+              lead_user_id: "00000000-0000-4000-8000-000000000003"
+      responses:
+        "200":
+          description: "相同请求的已有轮次。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "201":
+          description: "已创建任务及轮次。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/work-items":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    get:
+      operationId: "listWorkItems"
+      tags: ["任务"]
+      summary: "查看项目轮次"
+      description: "仅供有任务管理权限或该轮主裁查询。普通标注员使用本人分派入口。"
+      parameters:
+        - {"$ref":"#/components/parameters/Limit"}
+        - {"$ref":"#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "授权轮次。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItemPage"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/work-items/{workItemId}":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/WorkItemId"}
+    get:
+      operationId: "getWorkItem"
+      tags: ["任务"]
+      summary: "查看轮次和可进入的审查"
+      description: "授权负责人可查看阶段，只有获派主裁收到当前审查 ID。"
+      responses:
+        "200":
+          description: "轮次状态。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/work-items/{workItemId}/start":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/WorkItemId"}
+    post:
+      operationId: "startWorkItem"
+      tags: ["任务"]
+      summary: "开启独立切分"
+      description: "在 PREPARING 阶段由负责人开启。确认两个分派有效且都确认过指南，主裁已指定。原请求重试读回提交时结果。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/IdempotencyKey"}
+      responses:
+        "200":
+          description: "切分已开启。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/work-items/{workItemId}/slots":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/WorkItemId"}
+    get:
+      operationId: "listSlots"
+      tags: ["任务"]
+      summary: "负责人查看两席分派和确认状态"
+      responses:
+        "200":
+          description: "负责人查看两席分派和确认状态成功。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Slots"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/work-items/{workItemId}/slots/{assignmentId}/revoke":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/WorkItemId"}
+      - {"$ref":"#/components/parameters/AssignmentId"}
+    post:
+      operationId: "revokeAssignment"
+      tags: ["任务"]
+      summary: "撤销分派并保留原进度"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/RevokeReason"}
+            example: {"reason": "交接登记"}
+      responses:
+        "204":
+          description: "撤销分派并保留原进度成功。"
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/assignments":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    get:
+      operationId: "listOwnAssignments"
+      tags: ["标注"]
+      summary: "查看本人分派"
+      description: "账号从会话取得。结果只包含当前登录者的分派。"
+      parameters:
+        - {"$ref":"#/components/parameters/Limit"}
+        - {"$ref":"#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "我的分派。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/AssignmentPage"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/assignments/next":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    post:
+      operationId: "claimNext"
+      tags: ["任务"]
+      summary: "优先继续本人的在办分派"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      responses:
+        "200":
+          description: "优先继续本人的在办分派成功。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Assignment"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/assignments/{assignmentId}":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/AssignmentId"}
+    get:
+      operationId: "getAssignment"
+      tags: ["标注"]
+      summary: "打开本人工作台"
+      description: "领取后返回冻结正文、指南、当前尝试和操作权限。没有已保存草稿且允许编辑时，initial_draft 提供从统一切分或获准快照生成的起始内容。"
+      responses:
+        "200":
+          description: "本人工作台。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Assignment"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/assignments/{assignmentId}/claim":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/AssignmentId"}
+    post:
+      operationId: "claimAssignment"
+      tags: ["任务"]
+      summary: "领取本人指定分派，重复操作返回同一次尝试"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+      responses:
+        "200":
+          description: "领取本人指定分派，重复操作返回同一次尝试成功。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Assignment"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/assignments/{assignmentId}/progress/{progressId}/draft":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/AssignmentId"}
+      - {"$ref":"#/components/parameters/ProgressId"}
+    get:
+      operationId: "getDraft"
+      tags: ["标注"]
+      summary: "读取本人当前尝试的草稿"
+      description: "只有分派本人可读。授权且当前尝试有效但还未首次保存时，返回 DRAFT_NOT_CREATED。进度或阶段已改变时去工作台刷新。"
+      responses:
+        "200":
+          description: "本人草稿。"
+          headers:
+            ETag: {"$ref":"#/components/headers/DraftETag"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Draft"}
+              examples:
+                segmentation:
+                  summary: "独立切分草稿"
+                  value:
+                    progress_id: "00000000-0000-4000-8000-000000000041"
+                    revision: 7
+                    graph:
+                      schema_version: "2.0"
+                      document_version_id: "00000000-0000-4000-8000-000000000012"
+                      guide_version_id: "00000000-0000-4000-8000-000000000013"
+                      offset_unit: "utf16"
+                      units: []
+                      spans:
+                        -
+                          id: "00000000-0000-4000-8000-000000000111"
+                          kind: "pending"
+                          start: 0
+                          end: 5
+                          label: null
+                          unit_id: null
+                        -
+                          id: "00000000-0000-4000-8000-000000000112"
+                          kind: "pending"
+                          start: 5
+                          end: 10
+                          label: null
+                          unit_id: null
+                      relations: []
+                    layout: {}
+                    updated_at: "2026-12-10T08:00:00Z"
+                relating:
+                  summary: "后续关系阶段示例，当前切分接口不接收此类数据"
+                  value:
+                    progress_id: "00000000-0000-4000-8000-000000000041"
+                    revision: 7
+                    graph:
+                      schema_version: "2.0"
+                      document_version_id: "00000000-0000-4000-8000-000000000012"
+                      guide_version_id: "00000000-0000-4000-8000-000000000013"
+                      offset_unit: "utf16"
+                      units:
+                        -
+                          id: "00000000-0000-4000-8000-000000000101"
+                          name: "A1"
+                      spans:
+                        -
+                          id: "00000000-0000-4000-8000-000000000111"
+                          kind: "proposition"
+                          start: 0
+                          end: 5
+                          label: "SF"
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                        -
+                          id: "00000000-0000-4000-8000-000000000112"
+                          kind: "proposition"
+                          start: 5
+                          end: 10
+                          label: "SF"
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                      relations:
+                        -
+                          id: "00000000-0000-4000-8000-000000000121"
+                          type: "S"
+                          args: ["00000000-0000-4000-8000-000000000111","00000000-0000-4000-8000-000000000112"]
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                    layout: {}
+                    updated_at: "2026-12-10T08:00:00Z"
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/DraftNotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+    post:
+      operationId: "createDraft"
+      tags: ["标注"]
+      summary: "首次保存本人草稿"
+      description: "要求 If-None-Match: *。只在当前尝试可写且草稿不存在时创建 revision=1。并发首次保存中，另一个请求获得 412。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/DraftAbsent"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/DraftEdit"}
+            examples:
+              segmentation:
+                summary: "独立切分草稿"
+                value:
+                  graph:
+                    schema_version: "2.0"
+                    document_version_id: "00000000-0000-4000-8000-000000000012"
+                    guide_version_id: "00000000-0000-4000-8000-000000000013"
+                    offset_unit: "utf16"
+                    units: []
+                    spans:
+                      -
+                        id: "00000000-0000-4000-8000-000000000111"
+                        kind: "pending"
+                        start: 0
+                        end: 5
+                        label: null
+                        unit_id: null
+                      -
+                        id: "00000000-0000-4000-8000-000000000112"
+                        kind: "pending"
+                        start: 5
+                        end: 10
+                        label: null
+                        unit_id: null
+                    relations: []
+                  layout: {}
+              relating:
+                summary: "后续关系阶段示例，当前切分接口不接收此类数据"
+                value:
+                  graph:
+                    schema_version: "2.0"
+                    document_version_id: "00000000-0000-4000-8000-000000000012"
+                    guide_version_id: "00000000-0000-4000-8000-000000000013"
+                    offset_unit: "utf16"
+                    units:
+                      -
+                        id: "00000000-0000-4000-8000-000000000101"
+                        name: "A1"
+                    spans:
+                      -
+                        id: "00000000-0000-4000-8000-000000000111"
+                        kind: "proposition"
+                        start: 0
+                        end: 5
+                        label: "SF"
+                        unit_id: "00000000-0000-4000-8000-000000000101"
+                      -
+                        id: "00000000-0000-4000-8000-000000000112"
+                        kind: "proposition"
+                        start: 5
+                        end: 10
+                        label: "SF"
+                        unit_id: "00000000-0000-4000-8000-000000000101"
+                    relations:
+                      -
+                        id: "00000000-0000-4000-8000-000000000121"
+                        type: "S"
+                        args: ["00000000-0000-4000-8000-000000000111","00000000-0000-4000-8000-000000000112"]
+                        unit_id: "00000000-0000-4000-8000-000000000101"
+                  layout: {}
+      responses:
+        "201":
+          description: "首次保存成功。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+            ETag: {"$ref":"#/components/headers/DraftETag"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Draft"}
+              examples:
+                segmentation:
+                  summary: "独立切分草稿"
+                  value:
+                    progress_id: "00000000-0000-4000-8000-000000000041"
+                    revision: 1
+                    graph:
+                      schema_version: "2.0"
+                      document_version_id: "00000000-0000-4000-8000-000000000012"
+                      guide_version_id: "00000000-0000-4000-8000-000000000013"
+                      offset_unit: "utf16"
+                      units: []
+                      spans:
+                        -
+                          id: "00000000-0000-4000-8000-000000000111"
+                          kind: "pending"
+                          start: 0
+                          end: 5
+                          label: null
+                          unit_id: null
+                        -
+                          id: "00000000-0000-4000-8000-000000000112"
+                          kind: "pending"
+                          start: 5
+                          end: 10
+                          label: null
+                          unit_id: null
+                      relations: []
+                    layout: {}
+                    updated_at: "2026-12-10T08:00:00Z"
+                relating:
+                  summary: "后续关系阶段示例，当前切分接口不接收此类数据"
+                  value:
+                    progress_id: "00000000-0000-4000-8000-000000000041"
+                    revision: 1
+                    graph:
+                      schema_version: "2.0"
+                      document_version_id: "00000000-0000-4000-8000-000000000012"
+                      guide_version_id: "00000000-0000-4000-8000-000000000013"
+                      offset_unit: "utf16"
+                      units:
+                        -
+                          id: "00000000-0000-4000-8000-000000000101"
+                          name: "A1"
+                      spans:
+                        -
+                          id: "00000000-0000-4000-8000-000000000111"
+                          kind: "proposition"
+                          start: 0
+                          end: 5
+                          label: "SF"
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                        -
+                          id: "00000000-0000-4000-8000-000000000112"
+                          kind: "proposition"
+                          start: 5
+                          end: 10
+                          label: "SF"
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                      relations:
+                        -
+                          id: "00000000-0000-4000-8000-000000000121"
+                          type: "S"
+                          args: ["00000000-0000-4000-8000-000000000111","00000000-0000-4000-8000-000000000112"]
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                    layout: {}
+                    updated_at: "2026-12-10T08:00:00Z"
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+    patch:
+      operationId: "saveDraft"
+      tags: ["标注"]
+      summary: "保存本人已有草稿"
+      description: "要求 If-Match 当前强 ETag。graph 和 layout 整体替换，revision 加一。先核验分派和尝试仍可写，再执行按 progress_id、revision 的条件更新。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/DraftMatch"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/DraftEdit"}
+            examples:
+              segmentation:
+                summary: "独立切分草稿"
+                value:
+                  graph:
+                    schema_version: "2.0"
+                    document_version_id: "00000000-0000-4000-8000-000000000012"
+                    guide_version_id: "00000000-0000-4000-8000-000000000013"
+                    offset_unit: "utf16"
+                    units: []
+                    spans:
+                      -
+                        id: "00000000-0000-4000-8000-000000000111"
+                        kind: "pending"
+                        start: 0
+                        end: 5
+                        label: null
+                        unit_id: null
+                      -
+                        id: "00000000-0000-4000-8000-000000000112"
+                        kind: "pending"
+                        start: 5
+                        end: 10
+                        label: null
+                        unit_id: null
+                    relations: []
+                  layout: {}
+              relating:
+                summary: "后续关系阶段示例，当前切分接口不接收此类数据"
+                value:
+                  graph:
+                    schema_version: "2.0"
+                    document_version_id: "00000000-0000-4000-8000-000000000012"
+                    guide_version_id: "00000000-0000-4000-8000-000000000013"
+                    offset_unit: "utf16"
+                    units:
+                      -
+                        id: "00000000-0000-4000-8000-000000000101"
+                        name: "A1"
+                    spans:
+                      -
+                        id: "00000000-0000-4000-8000-000000000111"
+                        kind: "proposition"
+                        start: 0
+                        end: 5
+                        label: "SF"
+                        unit_id: "00000000-0000-4000-8000-000000000101"
+                      -
+                        id: "00000000-0000-4000-8000-000000000112"
+                        kind: "proposition"
+                        start: 5
+                        end: 10
+                        label: "SF"
+                        unit_id: "00000000-0000-4000-8000-000000000101"
+                    relations:
+                      -
+                        id: "00000000-0000-4000-8000-000000000121"
+                        type: "S"
+                        args: ["00000000-0000-4000-8000-000000000111","00000000-0000-4000-8000-000000000112"]
+                        unit_id: "00000000-0000-4000-8000-000000000101"
+                  layout: {}
+      responses:
+        "200":
+          description: "已保存并返回新 ETag。"
+          headers:
+            ETag: {"$ref":"#/components/headers/DraftETag"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Draft"}
+              examples:
+                segmentation:
+                  summary: "独立切分草稿"
+                  value:
+                    progress_id: "00000000-0000-4000-8000-000000000041"
+                    revision: 8
+                    graph:
+                      schema_version: "2.0"
+                      document_version_id: "00000000-0000-4000-8000-000000000012"
+                      guide_version_id: "00000000-0000-4000-8000-000000000013"
+                      offset_unit: "utf16"
+                      units: []
+                      spans:
+                        -
+                          id: "00000000-0000-4000-8000-000000000111"
+                          kind: "pending"
+                          start: 0
+                          end: 5
+                          label: null
+                          unit_id: null
+                        -
+                          id: "00000000-0000-4000-8000-000000000112"
+                          kind: "pending"
+                          start: 5
+                          end: 10
+                          label: null
+                          unit_id: null
+                      relations: []
+                    layout: {}
+                    updated_at: "2026-12-10T08:00:00Z"
+                relating:
+                  summary: "后续关系阶段示例，当前切分接口不接收此类数据"
+                  value:
+                    progress_id: "00000000-0000-4000-8000-000000000041"
+                    revision: 8
+                    graph:
+                      schema_version: "2.0"
+                      document_version_id: "00000000-0000-4000-8000-000000000012"
+                      guide_version_id: "00000000-0000-4000-8000-000000000013"
+                      offset_unit: "utf16"
+                      units:
+                        -
+                          id: "00000000-0000-4000-8000-000000000101"
+                          name: "A1"
+                      spans:
+                        -
+                          id: "00000000-0000-4000-8000-000000000111"
+                          kind: "proposition"
+                          start: 0
+                          end: 5
+                          label: "SF"
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                        -
+                          id: "00000000-0000-4000-8000-000000000112"
+                          kind: "proposition"
+                          start: 5
+                          end: 10
+                          label: "SF"
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                      relations:
+                        -
+                          id: "00000000-0000-4000-8000-000000000121"
+                          type: "S"
+                          args: ["00000000-0000-4000-8000-000000000111","00000000-0000-4000-8000-000000000112"]
+                          unit_id: "00000000-0000-4000-8000-000000000101"
+                    layout: {}
+                    updated_at: "2026-12-10T08:00:00Z"
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/DraftNotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/assignments/{assignmentId}/progress/{progressId}/submit":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/AssignmentId"}
+      - {"$ref":"#/components/parameters/ProgressId"}
+    post:
+      operationId: "submitDraft"
+      tags: ["标注"]
+      summary: "提交已保存的草稿为快照"
+      description: "正文只声明关系阶段的图示确认。服务端将 If-Match 对应的已保存草稿复制成不可变快照，并推进阶段。先核对授权及幂等回执，随后才检查当前尝试、版本和阶段。正式双人或单人试标收齐对应人数的提交后开启相应审查。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        -
+          name: "If-Match"
+          in: "header"
+          required: true
+          description: "传入最后一次成功保存所返回的完整草稿 ETag。"
+          schema: {"$ref":"#/components/schemas/DraftTag"}
+          example: "\"draft-00000000-0000-4000-8000-000000000041-r8\""
+        - {"$ref":"#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/SubmitRequest"}
+            example:
+              diagram_confirmed: true
+      responses:
+        "200":
+          description: "重复同一提交，返回原快照。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/SubmissionReceipt"}
+              example:
+                submission_id: "00000000-0000-4000-8000-000000000051"
+                progress_id: "00000000-0000-4000-8000-000000000041"
+                draft_revision: 8
+                state: "SUBMITTED"
+                stage_at_commit: "RELATING"
+                waiting_for_others_at_commit: true
+        "201":
+          description: "已创建不可变快照。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/SubmissionReceipt"}
+              example:
+                submission_id: "00000000-0000-4000-8000-000000000051"
+                progress_id: "00000000-0000-4000-8000-000000000041"
+                draft_revision: 8
+                state: "SUBMITTED"
+                stage_at_commit: "RELATING"
+                waiting_for_others_at_commit: true
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/DraftNotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/submissions/{submissionId}":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/SubmissionId"}
+    get:
+      operationId: "getSubmission"
+      tags: ["标注"]
+      summary: "读取不可变提交快照"
+      description: "标注员可看自己的提交。主裁仅可读绑定到本人获派审查的输入快照。"
+      responses:
+        "200":
+          description: "已提交快照。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Submission"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/reviews/{reviewId}":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    get:
+      operationId: "getReview"
+      tags: ["审查"]
+      summary: "读取获派审查"
+      description: "供主裁读取审查修订、输入摘要、快照引用、指标、阻断项和候选稿。"
+      responses:
+        "200":
+          description: "审查及 ETag。"
+          headers:
+            ETag: {"$ref":"#/components/headers/ReviewETag"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Review"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/reviews/{reviewId}/align":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    post:
+      operationId: "alignSegments"
+      tags: ["审查"]
+      summary: "发布统一切分"
+      description: "仅切分审查可用。正式轮次核对两份提交且一致率严格超过 80%，试标由主裁单列复核后发布统一切分，启动独立要素标注。主裁提交半开区间及裁定理由。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/ReviewMatch"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/AlignRequest"}
+      responses:
+        "200":
+          description: "当前审查或轮次状态。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/reviews/{reviewId}/return":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    post:
+      operationId: "returnReview"
+      tags: ["审查"]
+      summary: "退回指定分派"
+      description: "主裁指定要退回的输入分派及理由，服务端创建新尝试并使旧审查失效。后续受影响的版本一起失效。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/ReviewMatch"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ReturnRequest"}
+      responses:
+        "200":
+          description: "当前审查或轮次状态。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/reviews/{reviewId}/approve-labels":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    post:
+      operationId: "approveLabels"
+      tags: ["审查"]
+      summary: "批准要素快照"
+      description: "标签审查通过后转入 RELATING。每位标注员的关系草稿从自己获准的标签快照生成。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/ReviewMatch"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ReviewInput"}
+      responses:
+        "200":
+          description: "当前审查或轮次状态。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/reviews/{reviewId}/complete-trial":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    post:
+      operationId: "completeTrial"
+      tags: ["审查"]
+      summary: "主裁完成单人试标"
+      description: "仅单人试标的关系审查可用。保存校准意见并进入 TRIAL_COMPLETED，只读。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/ReviewMatch"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/TrialFeedback"}
+      responses:
+        "200":
+          description: "当前审查或轮次状态。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/WorkItem"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/reviews/{reviewId}/draft":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    patch:
+      operationId: "saveReviewDraft"
+      tags: ["审查"]
+      summary: "保存裁定稿与分歧决定"
+      description: "仅终审 OPEN 阶段可用。替换候选图、布局和当前有效决定全集，遗漏的旧决定恢复待处理。只追加变化的决定，修订递增并清除旧图示确认。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/ReviewMatch"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ReviewDraftEdit"}
+      responses:
+        "200":
+          description: "当前审查或轮次状态。"
+          headers:
+            ETag: {"$ref":"#/components/headers/ReviewETag"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Review"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/reviews/{reviewId}/expert-events":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    post:
+      operationId: "appendExpertEvent"
+      tags: ["审查"]
+      summary: "主裁登记疑难项、会商意见或处理结论"
+      description: "同一问题按 OPEN、OPINION、RESOLVE 追加。以返回的 case_id 关联后续记录。每步使图示确认失效。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/ReviewMatch"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ExpertEdit"}
+            example:
+              step: OPEN
+              object_key: GRAPH
+              question: 是否需调整关系方向？
+              basis: 对照两份提交
+              input_sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+      responses:
+        "200":
+          description: "当前审查或轮次状态。"
+          headers:
+            ETag: {"$ref":"#/components/headers/ReviewETag"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Review"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/reviews/{reviewId}/confirm-diagram":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    post:
+      operationId: "confirmReviewDiagram"
+      tags: ["审查"]
+      summary: "确认当前裁定稿图示"
+      description: "主裁显式确认当前候选稿的图示，服务端写入确认并返回新的审查 ETag。后续保存候选稿会使确认失效。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/ReviewMatch"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ReviewInput"}
+            example:
+              input_sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+      responses:
+        "200":
+          description: "当前审查或轮次状态。"
+          headers:
+            ETag: {"$ref":"#/components/headers/ReviewETag"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Review"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/reviews/{reviewId}/finalize":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ReviewId"}
+    post:
+      operationId: "finalizeReview"
+      tags: ["审查"]
+      summary: "主裁主动签发"
+      description: "要求主裁权限、签发时审查 ETag、输入摘要和幂等键。先在锁内查询已有结果与回执，等价重试返回同一结果。没有定稿时，核对两份当前有效提交、审查版本、输入、阻断项和图示确认，原子写入定稿、审计和回执。"
+      parameters:
+        - {"$ref":"#/components/parameters/Csrf"}
+        - {"$ref":"#/components/parameters/ReviewMatch"}
+        - {"$ref":"#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ReviewInput"}
+            example:
+              input_sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+      responses:
+        "200":
+          description: "已签发同一份稿件，返回原结果。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/FinalizedResult"}
+              example:
+                result_id: "00000000-0000-4000-8000-000000000071"
+                work_item_id: "00000000-0000-4000-8000-000000000021"
+                review_id: "00000000-0000-4000-8000-000000000061"
+                review_revision: 5
+                input_sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+                signed_by: "00000000-0000-4000-8000-000000000003"
+                signed_at: "2026-12-10T08:00:00Z"
+                stage: "FINALIZED"
+        "201":
+          description: "首次签发成功。"
+          headers:
+            Location: {"$ref":"#/components/headers/Location"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/FinalizedResult"}
+              example:
+                result_id: "00000000-0000-4000-8000-000000000071"
+                work_item_id: "00000000-0000-4000-8000-000000000021"
+                review_id: "00000000-0000-4000-8000-000000000061"
+                review_revision: 5
+                input_sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+                signed_by: "00000000-0000-4000-8000-000000000003"
+                signed_at: "2026-12-10T08:00:00Z"
+                stage: "FINALIZED"
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+        "412": {"$ref":"#/components/responses/VersionConflict"}
+        "422": {"$ref":"#/components/responses/InvalidBusinessData"}
+        "428": {"$ref":"#/components/responses/PreconditionRequired"}
+  "/projects/{projectId}/results":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+    get:
+      operationId: "listExportableResults"
+      tags: ["成果"]
+      summary: "按签发时间倒序列出当前项目可下载的定稿"
+      description: "要求独立 EXPORT 权限。列表不含正文或讨论内容。"
+      parameters:
+        - {"$ref":"#/components/parameters/Limit"}
+        - {"$ref":"#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "定稿下载列表。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/ResultPage"}
+              example:
+                items:
+                  - result_id: "00000000-0000-4000-8000-000000000071"
+                    work_item_id: "00000000-0000-4000-8000-000000000021"
+                    title: "示例文书"
+                    version_no: 1
+                    signed_at: "2026-12-10T08:00:00Z"
+                next_cursor: null
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/results/{resultId}":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ResultId"}
+    get:
+      operationId: "getResult"
+      tags: ["成果"]
+      summary: "查看定稿"
+      description: "读取不可变的定稿元信息，并校验当前项目、轮次与资源访问权限。"
+      responses:
+        "200":
+          description: "定稿元信息。"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/FinalizedResult"}
+              example:
+                result_id: "00000000-0000-4000-8000-000000000071"
+                work_item_id: "00000000-0000-4000-8000-000000000021"
+                review_id: "00000000-0000-4000-8000-000000000061"
+                review_revision: 5
+                input_sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+                signed_by: "00000000-0000-4000-8000-000000000003"
+                signed_at: "2026-12-10T08:00:00Z"
+                stage: "FINALIZED"
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+  "/projects/{projectId}/results/{resultId}/export":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ResultId"}
+    get:
+      operationId: "exportResult"
+      tags: ["成果"]
+      summary: "下载定稿 JSON"
+      description: "要求独立 EXPORT 权限。从定稿及冻结来源同步生成 JSON，记录发放审计，不修改轮次阶段。"
+      responses:
+        "200":
+          description: "单份定稿 JSON。"
+          headers:
+            Content-Disposition: {"$ref":"#/components/headers/Attachment"}
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/ResultExport"}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/results/{resultId}/export.xlsx":
+    parameters:
+      - {"$ref":"#/components/parameters/ProjectId"}
+      - {"$ref":"#/components/parameters/ResultId"}
+    get:
+      operationId: exportResultWorkbook
+      tags: ["成果"]
+      summary: 下载定稿 Excel
+      description: 要求独立 EXPORT 权限。使用与 JSON 相同的定稿、冻结正文和指南校验，记录工作簿字节摘要。HEAD 只核权和定位定稿。
+      responses:
+        "200":
+          description: 包含说明、单元、全文、要素、关系明细和矩阵的 XLSX 附件。
+          headers:
+            Content-Disposition: {"$ref":"#/components/headers/Attachment"}
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        "400": {"$ref":"#/components/responses/BadRequest"}
+        "401": {"$ref":"#/components/responses/Unauthorized"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/guides/from-file":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    post:
+      operationId: publishGuideFile
+      tags: ["任务"]
+      summary: 从 TXT、PDF 或 DOCX 原件提取并冻结指南
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [version, file]
+              properties:
+                version: {type: string, maxLength: 80}
+                file: {type: string, format: binary}
+      responses:
+        "201":
+          description: 已发布
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Guide"}
+        "200":
+          description: 相同版本及原件重试
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Guide"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "413": {$ref: "#/components/responses/UploadTooLarge"}
+        "415": {$ref: "#/components/responses/UnsupportedInput"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+        "503": {$ref: "#/components/responses/ParserUnavailable"}
+  "/projects/{projectId}/exports":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    get:
+      operationId: listArchives
+      tags: ["成果"]
+      summary: 查看项目归档任务与进度
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: 按创建时间倒序排列
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ArchiveJobPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      operationId: createArchive
+      tags: ["成果"]
+      summary: 按顺序提交正式归档或匿名结构训练任务
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ArchiveRequest"}
+            example: {mode: RESEARCH, prefix: 研究, result_ids: ["00000000-0000-4000-8000-000000000071"]}
+      responses:
+        "202":
+          description: 已排队或取回原任务
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ArchiveJob"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/projects/{projectId}/jobs/{archiveId}":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {name: archiveId, in: path, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: getArchiveJob
+      tags: ["成果"]
+      summary: 查询归档状态与成功后的 ZIP 摘要
+      responses:
+        "200":
+          description: 归档任务
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ArchiveJob"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/exports/{archiveId}/download":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {name: archiveId, in: path, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: downloadArchive
+      tags: ["成果"]
+      summary: 核对归档摘要并发放 ZIP 附件
+      responses:
+        "200":
+          description: 归档文件
+          headers:
+            Content-Disposition: {$ref: "#/components/headers/Attachment"}
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/results/{resultId}/figures/{unit}/{format}":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {$ref: "#/components/parameters/ResultId"}
+      - {name: unit, in: path, required: true, schema: {oneOf: [{const: all}, {$ref: "#/components/schemas/Uuid"}]}}
+      - {name: format, in: path, required: true, schema: {type: string, enum: [svg, png, jpg]}}
+    get:
+      operationId: downloadResultFigure
+      tags: ["成果"]
+      summary: 从定稿生成单元或全图并登记发放
+      responses:
+        "200":
+          description: 图示附件
+          headers:
+            Content-Disposition: {$ref: "#/components/headers/Attachment"}
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+          content:
+            image/svg+xml: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            image/jpeg: {schema: {type: string, format: binary}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "503": {$ref: "#/components/responses/ParserUnavailable"}
+  "/projects/{projectId}/downloads":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    get:
+      operationId: listFileDownloads
+      tags: ["成果"]
+      summary: 查看本项目实际发放的文件记录
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: 按发放时间倒序排列
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FileDownloadPage"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/reimports/preflight":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    post:
+      operationId: preflightImport
+      summary: "负责人校验研究 ZIP 或原型 1.0 JSON，待映射、阻断或全部重复时不生成可确认计划"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                guide: {type: string, format: uuid, description: "旧版核对后选择本项目同版指南"}
+                choices: {type: string, description: "以 JSON 对象提交人工确认的 label:旧ID 或 unit:旧ID 选项"}
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReimportReport"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/reimports/{id}/commit":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: commitReimport
+      summary: "本人确认预检摘要，等价重试返回同一批历史样本编号"
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [digest]
+              properties:
+                digest: {type: string, pattern: "^[a-f0-9]{64}$"}
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: {type: array, items: {type: string, format: uuid}}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+  "/projects/{projectId}/reimports":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    get:
+      operationId: listHistory
+      summary: "负责人分页查看已确认历史样本"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object}}, next_cursor: {type: [string, "null"]}}}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/reimports/{id}":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: readHistory
+      summary: "负责人核对历史样本的正文、指南、图与来源"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: {type: object, required: [source_id, document, graph, layout, guide, rules, provenance]}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/quality":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+    get:
+      operationId: listQualityRounds
+      summary: "负责人查看项目统计，主裁查看获派轮次统计。按轮次分页，试标单列"
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: "页面按指南、任务和阶段筛选。只向本轮有效主裁提供审查 ID 和校准意见。"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  next_cursor: {type: [string, "null"]}
+                  items: {type: array, items: {$ref: "#/components/schemas/QualityRound"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+components:
+  parameters:
+    ProjectId:
+      name: "projectId"
+      in: "path"
+      required: true
+      description: "当前项目。"
+      schema:
+        type: "string"
+        format: "uuid"
+    DocumentVersionId:
+      name: "documentVersionId"
+      in: "path"
+      required: true
+      schema: {"$ref":"#/components/schemas/Uuid"}
+    GuideVersionId:
+      name: "guideVersionId"
+      in: "path"
+      required: true
+      description: "冻结的指南版本。"
+      schema:
+        type: "string"
+        format: "uuid"
+    WorkItemId:
+      name: "workItemId"
+      in: "path"
+      required: true
+      description: "文书轮次。"
+      schema:
+        type: "string"
+        format: "uuid"
+    AssignmentId:
+      name: "assignmentId"
+      in: "path"
+      required: true
+      description: "本人分派。"
+      schema:
+        type: "string"
+        format: "uuid"
+    ProgressId:
+      name: "progressId"
+      in: "path"
+      required: true
+      description: "工作台返回的阶段尝试 ID，每次退回产生新的 ID。"
+      schema:
+        type: "string"
+        format: "uuid"
+    SubmissionId:
+      name: "submissionId"
+      in: "path"
+      required: true
+      description: "不可变提交快照。"
+      schema:
+        type: "string"
+        format: "uuid"
+    ReviewId:
+      name: "reviewId"
+      in: "path"
+      required: true
+      description: "审查记录。"
+      schema:
+        type: "string"
+        format: "uuid"
+    ResultId:
+      name: "resultId"
+      in: "path"
+      required: true
+      description: "不可变定稿。"
+      schema:
+        type: "string"
+        format: "uuid"
+    Limit:
+      name: "limit"
+      in: "query"
+      description: "分页大小。"
+      schema:
+        type: "integer"
+        minimum: 1
+        maximum: 100
+        default: 30
+    Cursor:
+      name: "cursor"
+      in: "query"
+      description: "上一页返回的不透明游标。"
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 1024
+    Csrf:
+      name: "X-CSRF-Token"
+      in: "header"
+      required: true
+      description: "从 /auth/csrf 获取的当前会话令牌。"
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 512
+    PracticeMessageKey:
+      name: "Idempotency-Key"
+      in: "header"
+      required: true
+      description: "同一条留言重发时沿用原 UUID。"
+      schema: {$ref: "#/components/schemas/Uuid"}
+    IdempotencyKey:
+      name: "Idempotency-Key"
+      in: "header"
+      required: true
+      description: "同一逻辑请求重试时沿用，建议 UUID。键按账号、操作和资源作用域存储。"
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+      example: "5394cb4d-f333-4ffb-b339-7ac10620d349"
+    DraftAbsent:
+      name: "If-None-Match"
+      in: "header"
+      required: true
+      description: "仅在草稿不存在时首次写入。"
+      schema:
+        type: "string"
+        const: "*"
+      example: "*"
+    DraftMatch:
+      name: "If-Match"
+      in: "header"
+      required: true
+      description: "使用读取到的完整草稿强 ETag，含尝试 ID 和修订号。"
+      schema:
+        type: "string"
+        pattern: "^\"draft-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-r[1-9][0-9]*\"$"
+      example: "\"draft-00000000-0000-4000-8000-000000000041-r7\""
+    ReviewMatch:
+      name: "If-Match"
+      in: "header"
+      required: true
+      description: "使用读取到的完整审查强 ETag。首次签发要求 OPEN 状态下确认图示后返回的 ETag。"
+      schema:
+        type: "string"
+        pattern: "^\"review-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-(?:OPEN|APPROVED|SUPERSEDED|SIGNED)-r[1-9][0-9]*\"$"
+      example: "\"review-00000000-0000-4000-8000-000000000061-OPEN-r5\""
+  headers:
+    DraftETag:
+      description: "当前草稿表示的强验证器。"
+      required: true
+      schema:
+        type: "string"
+        pattern: "^\"draft-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-r[1-9][0-9]*\"$"
+    ReviewETag:
+      description: "当前审查表示的强验证器。"
+      required: true
+      schema:
+        type: "string"
+        pattern: "^\"review-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-(?:OPEN|APPROVED|SUPERSEDED|SIGNED)-r[1-9][0-9]*\"$"
+    Location:
+      description: "新建或已有资源的 API 路径。"
+      required: true
+      schema:
+        type: "string"
+        format: "uri-reference"
+    SessionCookie:
+      description: "设置、轮换或清除会话 Cookie。HTTPS 下使用 Secure。"
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 4096
+    NoStore:
+      description: "令牌响应禁止缓存。"
+      required: true
+      schema:
+        type: "string"
+        const: "no-store"
+    Attachment:
+      description: "建议以 JSON 文件名下载。"
+      required: true
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 4096
+  # 历史记录和正式签发使用独立的命名空间。
+  schemas:
+    QualityRound:
+      type: object
+      required: [task_id, work_item_id, title, guide_version_id, version, stage, paused, trial, calibrated, feedback, scores]
+      properties:
+        task_id: {type: string, format: uuid}
+        work_item_id: {type: string, format: uuid}
+        title: {type: string}
+        guide_version_id: {type: string, format: uuid}
+        version: {type: string}
+        stage: {type: string}
+        paused: {type: boolean}
+        trial: {type: boolean}
+        calibrated: {type: boolean}
+        feedback: {type: [string, "null"]}
+        scores:
+          type: array
+          description: "试标、暂停及尚无有效审查时为空"
+          items:
+            type: object
+            required: [phase, review_id, metric_version, matched, denominator, basic, differences]
+            properties:
+              phase: {enum: [SEGMENTING, LABELING, RELATING]}
+              review_id: {type: [string, "null"], format: uuid}
+              metric_version: {type: string}
+              matched: {type: integer, minimum: 0}
+              denominator: {type: integer, minimum: 0, description: "关系双空时为零，不计入可比样本"}
+              basic: {type: [integer, "null"]}
+              differences: {type: object, additionalProperties: {type: integer, minimum: 0}}
+    ReimportReport:
+      type: object
+      required: [id, digest, source_sha256, items]
+      properties:
+        id: {type: [string, "null"], format: uuid}
+        digest: {type: [string, "null"]}
+        source_sha256: {type: string}
+        items:
+          type: array
+          items:
+            type: object
+            required: [source_id, title, status, reason, propositions, relations]
+            properties:
+              source_id: {type: string}
+              title: {type: string}
+              status: {enum: [NEW, DUPLICATE, BLOCKED, MAPPING]}
+              options: {type: array, items: {type: string}}
+              reason: {type: string}
+              propositions: {type: integer}
+              relations: {type: integer}
+    Uuid:
+      type: "string"
+      format: "uuid"
+    Digest:
+      type: "string"
+      pattern: "^[0-9a-f]{64}$"
+    DraftTag:
+      type: "string"
+      pattern: "^\"draft-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-r[1-9][0-9]*\"$"
+    ReviewTag:
+      type: "string"
+      pattern: "^\"review-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-(?:OPEN|APPROVED|SUPERSEDED|SIGNED)-r[1-9][0-9]*\"$"
+    ApiError:
+      type: "object"
+      additionalProperties: false
+      required: ["code","message","request_id"]
+      properties:
+        code:
+          type: "string"
+          enum: ["INVALID_REQUEST","INVALID_PRECONDITION","UNAUTHENTICATED","FORBIDDEN","CSRF_INVALID","NOT_FOUND","DRAFT_NOT_CREATED","PRECONDITION_REQUIRED","ATTEMPT_CONFLICT","DRAFT_VERSION_CONFLICT","REVIEW_VERSION_CONFLICT","DRAFT_ALREADY_EXISTS","PROGRESS_STALE","STAGE_CONFLICT","REVIEW_INPUT_CHANGED","SIGNATURE_BLOCKED","IDEMPOTENCY_KEY_REUSED","ALREADY_FINALIZED","SUBMISSION_ALREADY_EXISTS","DOCUMENT_PREVIEW_CHANGED","SEGMENT_THRESHOLD_NOT_MET","GRAPH_INVALID","INVALID_BUSINESS_DATA","UPLOAD_TOO_LARGE","UNSUPPORTED_INPUT","PARSER_UNAVAILABLE","RATE_LIMITED"]
+        message:
+          type: "string"
+          minLength: 1
+          maxLength: 1200
+        request_id:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        current_revision:
+          type: "integer"
+          minimum: 1
+          maximum: 9007199254740991
+        latest_etag:
+          anyOf:
+            - {"$ref":"#/components/schemas/DraftTag"}
+            - {"$ref":"#/components/schemas/ReviewTag"}
+        issues:
+          type: "array"
+          items:
+            type: "object"
+            additionalProperties: false
+            required: ["path","code"]
+            properties:
+              path:
+                type: "string"
+              code:
+                type: "string"
+                minLength: 1
+                maxLength: 100
+              message:
+                type: "string"
+                minLength: 1
+                maxLength: 1000
+    VersionError:
+      allOf:
+        - {"$ref":"#/components/schemas/ApiError"}
+        -
+          type: "object"
+          required: ["latest_etag","current_revision"]
+          properties:
+            code:
+              type: "string"
+              enum: ["DRAFT_VERSION_CONFLICT","DRAFT_ALREADY_EXISTS","REVIEW_VERSION_CONFLICT"]
+    Phase:
+      type: "string"
+      enum: ["SEGMENTING","LABELING","RELATING"]
+    Stage:
+      type: "string"
+      enum: ["PREPARING","SEGMENTING","SEGMENT_REVIEW","LABELING","LABEL_REVIEW","RELATING","FINAL_REVIEW","FINALIZED","ARCHIVED","TRIAL_COMPLETED"]
+    LoginRequest:
+      type: "object"
+      additionalProperties: false
+      required: ["login","password"]
+      properties:
+        login:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        password:
+          type: "string"
+          minLength: 1
+          maxLength: 1024
+          format: "password"
+          writeOnly: true
+    CsrfToken:
+      type: "object"
+      additionalProperties: false
+      required: ["token"]
+      properties:
+        token:
+          type: "string"
+          minLength: 1
+          maxLength: 512
+    Capabilities:
+      type: "array"
+      items:
+        type: "string"
+        enum: ["MANAGE_WORK","ANNOTATE","LEAD_REVIEW","EXPORT","TEACH","PUBLISH_EXAMPLES"]
+      uniqueItems: true
+    ProjectAccess:
+      type: "object"
+      additionalProperties: false
+      required: ["project_id","name","capabilities"]
+      properties:
+        project_id: {"$ref":"#/components/schemas/Uuid"}
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        capabilities: {"$ref":"#/components/schemas/Capabilities"}
+    Me:
+      type: "object"
+      additionalProperties: false
+      required: ["user_id","login","projects","classes"]
+      properties:
+        user_id: {"$ref":"#/components/schemas/Uuid"}
+        login:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        projects:
+          type: "array"
+          items: {"$ref":"#/components/schemas/ProjectAccess"}
+        classes:
+          type: array
+          description: "本人以学生身份加入的有效班级，不授予项目权限。"
+          items:
+            type: object
+            additionalProperties: false
+            required: [class_id, name, teacher]
+            properties:
+              class_id: {$ref: "#/components/schemas/Uuid"}
+              name: {type: string, minLength: 1, maxLength: 100}
+              teacher: {type: string}
+    AttemptId:
+      type: object
+      additionalProperties: false
+      required: [attempt_id]
+      properties:
+        attempt_id: {$ref: "#/components/schemas/Uuid"}
+    PracticeEdit:
+      type: object
+      additionalProperties: false
+      required: [text, graph, layout]
+      properties:
+        text: {type: string, minLength: 1, description: "个人副本正文，UTF-8 最多 2 MiB。"}
+        graph: {$ref: "#/components/schemas/AnnotationGraph"}
+        layout: {type: object}
+    PracticeAttempt:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, example_id, attempt_no, revision, text, graph, layout, mapping, manual_only, submitted_at]
+      properties:
+        attempt_id: {$ref: "#/components/schemas/Uuid"}
+        example_id: {$ref: "#/components/schemas/Uuid"}
+        attempt_no: {type: integer, minimum: 1}
+        revision: {type: integer, minimum: 1, maximum: 9007199254740991}
+        text: {type: string}
+        graph: {$ref: "#/components/schemas/AnnotationGraph"}
+        layout: {type: object}
+        manual_only: {type: boolean}
+        submitted_at: {type: [string, "null"], format: date-time}
+        mapping:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [start, end, original_start]
+            properties:
+              start: {type: integer, minimum: 0}
+              end: {type: integer, minimum: 1}
+              original_start: {type: integer, minimum: 0}
+    PracticeConfirmation:
+      type: object
+      additionalProperties: false
+      required: [diagram_confirmed]
+      properties:
+        diagram_confirmed: {const: true}
+    PracticeReceipt:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, attempt_no, submitted_at]
+      properties:
+        attempt_id: {$ref: "#/components/schemas/Uuid"}
+        attempt_no: {type: integer, minimum: 1}
+        submitted_at: {type: string, format: date-time}
+    PracticeEntry:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, attempt_no, submitted_at, manual_only, released]
+      properties:
+        attempt_id: {$ref: "#/components/schemas/Uuid"}
+        attempt_no: {type: integer, minimum: 1}
+        submitted_at: {type: [string, "null"], format: date-time}
+        manual_only: {type: boolean}
+        released: {type: boolean}
+    PracticeHistory:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        next_cursor: {type: [string, "null"]}
+        items: {type: array, items: {$ref: "#/components/schemas/PracticeEntry"}}
+    ClassSubmissions:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        next_cursor: {type: [string, "null"]}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [login, attempt, needs_reply]
+            properties:
+              login: {type: string}
+              attempt: {$ref: "#/components/schemas/PracticeEntry"}
+              needs_reply: {type: boolean}
+    PracticeMessageInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 2000}
+    PracticeFeedback:
+      type: object
+      additionalProperties: false
+      required: [attempt, text, graph, layout, original, standard, comparison, messages]
+      properties:
+        attempt: {$ref: "#/components/schemas/PracticeEntry"}
+        text: {type: string}
+        graph: {$ref: "#/components/schemas/AnnotationGraph"}
+        layout: {type: object}
+        original: {type: string}
+        standard:
+          description: "发布片段坐标下的标准图。人工反馈时学生收到 null。"
+          oneOf:
+            - {$ref: "#/components/schemas/AnnotationGraph"}
+            - {type: "null"}
+        comparison: {type: array, items: {$ref: "#/components/schemas/ComparisonRow"}}
+        messages:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, text, created_at]
+            properties:
+              kind: {enum: [TEACHER_NOTE, REVIEW_REQUEST]}
+              text: {type: string}
+              created_at: {type: string, format: date-time}
+    RetryLimit:
+      description: "首次作答之外的可重试次数，省略或 null 表示不限。"
+      type: [integer, "null"]
+      minimum: 0
+      maximum: 2147483646
+    PracticeMaterial:
+      type: object
+      additionalProperties: false
+      required: [text, guide_version, guide_content]
+      properties:
+        text: {type: string}
+        guide_version: {type: string}
+        guide_content: {type: string}
+    ReleasePolicy:
+      type: string
+      enum: [AFTER_SUBMISSION, AFTER_CLOSE]
+    ExamplePublication:
+      type: object
+      additionalProperties: false
+      required: [class_id, title, result_ids, opens_at, closes_at, release_policy]
+      properties:
+        class_id: {$ref: "#/components/schemas/Uuid"}
+        title: {type: string, minLength: 1, maxLength: 100}
+        result_ids: {type: array, minItems: 1, maxItems: 10, uniqueItems: true, items: {$ref: "#/components/schemas/Uuid"}}
+        opens_at: {type: string, format: date-time}
+        closes_at: {type: string, format: date-time}
+        release_policy: {$ref: "#/components/schemas/ReleasePolicy"}
+        retry_limit: {$ref: "#/components/schemas/RetryLimit"}
+    ExampleBatch:
+      type: object
+      additionalProperties: false
+      required: [batch_id, example_ids]
+      properties:
+        batch_id: {$ref: "#/components/schemas/Uuid"}
+        example_ids: {type: array, minItems: 1, maxItems: 10, items: {$ref: "#/components/schemas/Uuid"}}
+    ExamplePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        next_cursor: {type: [string, "null"]}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [example_id, title, opens_at, closes_at, release_policy, retry_limit, availability]
+            properties:
+              example_id: {$ref: "#/components/schemas/Uuid"}
+              title: {type: string}
+              opens_at: {type: string, format: date-time}
+              closes_at: {type: string, format: date-time}
+              retry_limit: {$ref: "#/components/schemas/RetryLimit"}
+              release_policy: {$ref: "#/components/schemas/ReleasePolicy"}
+              availability: {type: string, enum: [UPCOMING, OPEN, CLOSED]}
+    Classroom:
+      type: object
+      additionalProperties: false
+      required: [class_id, name]
+      properties:
+        class_id: {$ref: "#/components/schemas/Uuid"}
+        name: {type: string, minLength: 1, maxLength: 100}
+    ClassRoster:
+      type: object
+      additionalProperties: false
+      required: [revision, students]
+      properties:
+        revision: {$ref: "#/components/schemas/Uuid"}
+        students: {type: array, uniqueItems: true, items: {type: string}}
+    ProjectRoles:
+      type: array
+      uniqueItems: true
+      items: {type: string, enum: [MANAGE_WORK, ANNOTATE, LEAD_REVIEW, EXPORT, TEACH, PUBLISH_EXAMPLES]}
+    MemberChange:
+      type: object
+      additionalProperties: false
+      required: [login, previous, capabilities]
+      properties:
+        login: {type: string, minLength: 1, maxLength: 120}
+        previous: {"$ref":"#/components/schemas/ProjectRoles"}
+        capabilities: {"$ref":"#/components/schemas/ProjectRoles"}
+    GuidePublication:
+      type: object
+      additionalProperties: false
+      required: [version, content]
+      properties:
+        version: {type: string, minLength: 1, maxLength: 80}
+        content: {type: string, minLength: 1, maxLength: 100000}
+    DocumentPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        next_cursor: {type: [string, "null"]}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [document_id, document_version_id, version_no, title]
+            properties:
+              document_id: {"$ref":"#/components/schemas/Uuid"}
+              document_version_id: {"$ref":"#/components/schemas/Uuid"}
+              version_no: {type: integer, minimum: 1}
+              title: {type: string, minLength: 1, maxLength: 200}
+    Slots:
+      type: array
+      items:
+        type: object
+        additionalProperties: false
+        required: [assignment_id, login, acknowledged, revoked]
+        properties:
+          assignment_id: {"$ref":"#/components/schemas/Uuid"}
+          login: {type: string}
+          acknowledged: {type: boolean}
+          revoked: {type: boolean}
+    RevokeReason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+    Member:
+      type: "object"
+      additionalProperties: false
+      required: ["user_id","login","capabilities"]
+      properties:
+        user_id: {"$ref":"#/components/schemas/Uuid"}
+        login:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        capabilities: {"$ref":"#/components/schemas/Capabilities"}
+    MemberPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","next_cursor"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Member"}
+        next_cursor:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 1024
+            -
+              type: "null"
+    GuideSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["guide_version_id","version","rules_sha256"]
+      properties:
+        guide_version_id: {"$ref":"#/components/schemas/Uuid"}
+        version:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        rules_sha256: {"$ref":"#/components/schemas/Digest"}
+    GuidePage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","next_cursor"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/GuideSummary"}
+        next_cursor:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 1024
+            -
+              type: "null"
+    Guide:
+      type: "object"
+      additionalProperties: false
+      required: ["guide_version_id","version","rules_sha256","rules","acknowledged_at"]
+      properties:
+        guide_version_id: {"$ref":"#/components/schemas/Uuid"}
+        version:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        rules_sha256: {"$ref":"#/components/schemas/Digest"}
+        rules:
+          type: "object"
+          additionalProperties: true
+        acknowledged_at:
+          anyOf:
+            -
+              type: "string"
+              format: "date-time"
+            -
+              type: "null"
+    ImportBatch:
+      type: object
+      additionalProperties: false
+      required: [batch_id, name, created_at]
+      properties:
+        batch_id: {$ref: "#/components/schemas/Uuid"}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+    ImportPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/ImportBatch"}}
+        next_cursor: {type: [string, "null"]}
+    ImportItem:
+      type: object
+      additionalProperties: false
+      required: [item_id, position, filename, state, revision, attempts, failure, document_version_id, title, case_type, work_item_id]
+      properties:
+        item_id: {$ref: "#/components/schemas/Uuid"}
+        position: {type: integer, minimum: 1, maximum: 20}
+        filename: {type: string}
+        state: {enum: [QUEUED, RUNNING, READY, FAILED, CANCELLED, CONFIRMED, ASSIGNED]}
+        revision: {type: integer, minimum: 1}
+        attempts: {type: integer, minimum: 0, maximum: 4}
+        failure: {type: [string, "null"]}
+        document_version_id: {type: [string, "null"], format: uuid}
+        title: {type: [string, "null"]}
+        case_type: {type: [string, "null"]}
+        work_item_id: {type: [string, "null"], format: uuid}
+    ImportItems:
+      type: array
+      minItems: 1
+      maxItems: 20
+      items: {$ref: "#/components/schemas/ImportItem"}
+    ImportFailure:
+      type: object
+      additionalProperties: false
+      required: [item_id, position, filename, revision, attempt, reason, occurred_at]
+      properties:
+        item_id: {$ref: "#/components/schemas/Uuid"}
+        position: {type: integer, minimum: 1, maximum: 20}
+        filename: {type: string}
+        revision: {type: integer, minimum: 1}
+        attempt: {type: integer, minimum: 1}
+        reason: {type: string}
+        occurred_at: {type: string, format: date-time}
+    ImportFailures:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/ImportFailure"}}
+        next_cursor: {type: [string, "null"]}
+    ImportUpload:
+      type: object
+      additionalProperties: false
+      required: [name, files]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        files: {type: array, minItems: 1, maxItems: 20, items: {type: string, format: binary}}
+    ImportRetry:
+      type: object
+      additionalProperties: false
+      required: [item_id, revision]
+      properties:
+        item_id: {$ref: "#/components/schemas/Uuid"}
+        revision: {type: integer, minimum: 1}
+        file: {type: string, format: binary}
+    ImportCancel:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: {type: integer, minimum: 1}
+    ImportReuse:
+      type: object
+      additionalProperties: false
+      required: [revision, reuse_version_id]
+      properties:
+        revision: {type: integer, minimum: 1}
+        reuse_version_id: {$ref: "#/components/schemas/Uuid"}
+    ImportFreeze:
+      type: object
+      additionalProperties: false
+      required: [revision, original_sha256, extraction_sha256, title, case_number, case_type, corrected_text, reasoning_start, reasoning_end]
+      properties:
+        revision: {type: integer, minimum: 1}
+        original_sha256: {$ref: "#/components/schemas/Digest"}
+        extraction_sha256: {$ref: "#/components/schemas/Digest"}
+        title: {type: string, minLength: 1, maxLength: 200}
+        case_number: {type: [string, "null"]}
+        case_type: {type: [string, "null"]}
+        corrected_text: {type: [string, "null"]}
+        reasoning_start: {type: integer, minimum: 0}
+        reasoning_end: {type: integer, minimum: 1}
+    ImportConfirm:
+      oneOf:
+        - {$ref: "#/components/schemas/ImportFreeze"}
+        - {$ref: "#/components/schemas/ImportReuse"}
+    ImportDispatch:
+      type: object
+      additionalProperties: false
+      required: [item_ids, title, guide_version_id, annotator_ids, lead_user_id]
+      properties:
+        item_ids: {type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: {$ref: "#/components/schemas/Uuid"}}
+        title: {type: string, minLength: 1, maxLength: 160}
+        guide_version_id: {$ref: "#/components/schemas/Uuid"}
+        annotator_ids: {type: array, minItems: 2, maxItems: 2, uniqueItems: true, items: {$ref: "#/components/schemas/Uuid"}}
+        lead_user_id: {$ref: "#/components/schemas/Uuid"}
+    ImportResult:
+      type: object
+      additionalProperties: false
+      required: [batch_id, work_item_ids]
+      properties:
+        batch_id: {$ref: "#/components/schemas/Uuid"}
+        work_item_ids: {type: array, items: {$ref: "#/components/schemas/Uuid"}}
+    PreviewUpload:
+      type: "object"
+      additionalProperties: false
+      oneOf:
+        - required: [file]
+        - required: [text]
+      properties:
+        text: {type: string, description: "直接粘贴的 UTF-8 正文，和 file 二选一。上限 2 MiB。"}
+        file:
+          type: "string"
+          format: "binary"
+    DocumentUpload:
+      type: "object"
+      additionalProperties: false
+      required: ["title","original_sha256","reasoning_start","reasoning_end"]
+      oneOf:
+        - required: [file]
+        - required: [text]
+      properties:
+        text: {type: string, description: "直接粘贴的 UTF-8 正文，和 file 二选一。上限 2 MiB。"}
+        extraction_sha256: {"$ref":"#/components/schemas/Digest"}
+        corrected_text: {type: string, minLength: 1, description: "校正后的完整正文，统一换行后上限 2 MiB。"}
+        document_id: {"$ref":"#/components/schemas/Uuid"}
+        case_type: {type: string, minLength: 1, maxLength: 100}
+        file:
+          type: "string"
+          format: "binary"
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        original_sha256: {"$ref":"#/components/schemas/Digest"}
+        reasoning_start:
+          type: "integer"
+          minimum: 0
+        reasoning_end:
+          type: "integer"
+          minimum: 1
+        case_number:
+          type: "string"
+          minLength: 1
+          maxLength: 100
+    Span:
+      type: "object"
+      additionalProperties: false
+      required: ["start","end"]
+      properties:
+        start:
+          type: "integer"
+          minimum: 0
+        end:
+          type: "integer"
+          minimum: 1
+    DocumentLocations:
+      type: array
+      maxItems: 20000
+      items:
+        type: object
+        additionalProperties: false
+        required: [label, start, end]
+        properties:
+          label: {type: string}
+          start: {type: integer, minimum: 0}
+          end: {type: integer, minimum: 0}
+    DocumentExtraction:
+      type: object
+      additionalProperties: false
+      required: [text, parser, locations]
+      properties:
+        text: {type: string}
+        parser: {type: string}
+        locations: {$ref: "#/components/schemas/DocumentLocations"}
+    DocumentPreview:
+      type: "object"
+      additionalProperties: false
+      required: ["text","offset_unit","utf16_length","original_sha256","suggested_reasoning_span","extraction_sha256","parser","locations","duplicate"]
+      properties:
+        extraction_sha256: {$ref: "#/components/schemas/Digest"}
+        parser: {type: string}
+        locations: {$ref: "#/components/schemas/DocumentLocations"}
+        duplicate:
+          oneOf:
+            - {$ref: "#/components/schemas/DocumentPage/properties/items/items"}
+            - {type: "null"}
+        text:
+          type: "string"
+        offset_unit:
+          type: "string"
+          const: "utf16"
+        utf16_length:
+          type: "integer"
+          minimum: 0
+        original_sha256: {"$ref":"#/components/schemas/Digest"}
+        suggested_reasoning_span:
+          anyOf:
+            - {"$ref":"#/components/schemas/Span"}
+            -
+              type: "null"
+    Document:
+      type: "object"
+      additionalProperties: false
+      required: ["document_id","document_version_id","version_no","title","original_sha256","text_sha256","text","reasoning_span","offset_unit","metadata"]
+      properties:
+        document_id: {"$ref":"#/components/schemas/Uuid"}
+        document_version_id: {"$ref":"#/components/schemas/Uuid"}
+        version_no:
+          type: "integer"
+          minimum: 1
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        original_sha256: {"$ref":"#/components/schemas/Digest"}
+        text_sha256: {"$ref":"#/components/schemas/Digest"}
+        text:
+          type: "string"
+          minLength: 1
+        reasoning_span: {"$ref":"#/components/schemas/Span"}
+        offset_unit:
+          type: "string"
+          const: "utf16"
+        metadata:
+          type: "object"
+          additionalProperties: true
+    TaskRequest:
+      type: "object"
+      additionalProperties: false
+      required: ["title","document_version_id","guide_version_id","annotator_ids","lead_user_id"]
+      properties:
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        document_version_id: {"$ref":"#/components/schemas/Uuid"}
+        guide_version_id: {"$ref":"#/components/schemas/Uuid"}
+        annotator_ids:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          minItems: 2
+          maxItems: 2
+          uniqueItems: true
+        lead_user_id: {"$ref":"#/components/schemas/Uuid"}
+    TrialReason:
+      type: [string, "null"]
+      minLength: 1
+      maxLength: 500
+      description: "非空表示单人试标。正式双人轮次为空。"
+    TrialFeedback:
+      type: object
+      additionalProperties: false
+      required: [input_sha256, feedback]
+      properties:
+        input_sha256: {"$ref":"#/components/schemas/Digest"}
+        feedback: {type: string, minLength: 1, maxLength: 2000}
+    TrialRequest:
+      type: "object"
+      additionalProperties: false
+      required: ["title","document_version_id","guide_version_id","annotator_id","reason","lead_user_id"]
+      properties:
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        document_version_id: {"$ref":"#/components/schemas/Uuid"}
+        guide_version_id: {"$ref":"#/components/schemas/Uuid"}
+        annotator_id: {"$ref":"#/components/schemas/Uuid"}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        lead_user_id: {"$ref":"#/components/schemas/Uuid"}
+    WorkItem:
+      type: "object"
+      additionalProperties: false
+      required: ["task_id","work_item_id","document_version_id","guide_version_id","lead_user_id","stage","current_review_id","result_id"]
+      properties:
+        trial_reason: {"$ref":"#/components/schemas/TrialReason"}
+        title: {type: string}
+        paused: {type: boolean}
+        read_count: {type: integer, minimum: 0, maximum: 2}
+        task_id: {"$ref":"#/components/schemas/Uuid"}
+        work_item_id: {"$ref":"#/components/schemas/Uuid"}
+        document_version_id: {"$ref":"#/components/schemas/Uuid"}
+        guide_version_id: {"$ref":"#/components/schemas/Uuid"}
+        lead_user_id: {"$ref":"#/components/schemas/Uuid"}
+        stage: {"$ref":"#/components/schemas/Stage"}
+        review_history:
+          type: array
+          items:
+            type: object
+            required: [id, phase, status]
+            properties:
+              id: {"$ref":"#/components/schemas/Uuid"}
+              phase: {"$ref":"#/components/schemas/Phase"}
+              status: {enum: [APPROVED, SUPERSEDED]}
+        segment_review_id:
+          type: ["string", "null"]
+          format: uuid
+        current_review_id:
+          anyOf:
+            - {"$ref":"#/components/schemas/Uuid"}
+            -
+              type: "null"
+        result_id:
+          anyOf:
+            - {"$ref":"#/components/schemas/Uuid"}
+            -
+              type: "null"
+    WorkItemPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","next_cursor"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/WorkItem"}
+        next_cursor:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 1024
+            -
+              type: "null"
+    Progress:
+      type: "object"
+      additionalProperties: false
+      required: ["progress_id","phase","attempt","state","segment_set_id","submission_id","return_reason"]
+      properties:
+        progress_id: {"$ref":"#/components/schemas/Uuid"}
+        phase: {"$ref":"#/components/schemas/Phase"}
+        attempt:
+          type: "integer"
+          minimum: 1
+        state:
+          type: "string"
+          enum: ["READY","IN_PROGRESS","SUBMITTED","RETURNED"]
+        segment_set_id:
+          anyOf:
+            - {"$ref":"#/components/schemas/Uuid"}
+            -
+              type: "null"
+        submission_id:
+          anyOf:
+            - {"$ref":"#/components/schemas/Uuid"}
+            -
+              type: "null"
+        return_reason:
+          description: "导致本人当前尝试被重开的退回理由。首次尝试为 null。"
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 2000
+            -
+              type: "null"
+    AssignmentSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["assignment_id","work_item_id","work_item_stage","document_title","my_progress"]
+      properties:
+        trial_reason: {"$ref":"#/components/schemas/TrialReason"}
+        trial_feedback: {type: [string, "null"], maxLength: 2000}
+        task_title: {type: string}
+        guide_version_id: {"$ref":"#/components/schemas/Uuid"}
+        acknowledged: {type: boolean}
+        paused: {type: boolean}
+        assignment_id: {"$ref":"#/components/schemas/Uuid"}
+        work_item_id: {"$ref":"#/components/schemas/Uuid"}
+        work_item_stage: {"$ref":"#/components/schemas/Stage"}
+        document_title:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        my_progress:
+          anyOf:
+            - {"$ref":"#/components/schemas/Progress"}
+            -
+              type: "null"
+    AssignmentPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","next_cursor"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/AssignmentSummary"}
+        next_cursor:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 1024
+            -
+              type: "null"
+    Assignment:
+      type: "object"
+      additionalProperties: false
+      required: ["assignment_id","work_item_id","work_item_stage","document","guide","my_progress","may_edit","may_submit","initial_draft"]
+      properties:
+        trial_reason: {"$ref":"#/components/schemas/TrialReason"}
+        trial_feedback: {type: [string, "null"], maxLength: 2000}
+        assignment_id: {"$ref":"#/components/schemas/Uuid"}
+        work_item_id: {"$ref":"#/components/schemas/Uuid"}
+        work_item_stage: {"$ref":"#/components/schemas/Stage"}
+        document: {"$ref":"#/components/schemas/Document"}
+        guide: {"$ref":"#/components/schemas/GuideSummary"}
+        my_progress:
+          anyOf:
+            - {"$ref":"#/components/schemas/Progress"}
+            -
+              type: "null"
+        history:
+          type: array
+          items:
+            type: object
+            required: [submission_id, phase, attempt]
+            properties:
+              submission_id: {"$ref":"#/components/schemas/Uuid"}
+              phase: {"$ref":"#/components/schemas/Phase"}
+              attempt: {type: integer, minimum: 1}
+        may_edit:
+          type: "boolean"
+          description: "是否允许在本次尝试编辑。领取与读取不写入草稿，切分阶段通过单独的草稿接口手动保存。"
+        may_submit:
+          type: "boolean"
+        initial_draft:
+          anyOf:
+            - {"$ref":"#/components/schemas/DraftEdit"}
+            -
+              type: "null"
+    AnnotationGraph: {"$ref":"../contracts/annotation-graph.schema.json"}
+    DraftEdit:
+      type: "object"
+      additionalProperties: false
+      required: ["graph","layout"]
+      properties:
+        graph: {"$ref":"#/components/schemas/AnnotationGraph"}
+        layout:
+          type: "object"
+          additionalProperties: true
+    Draft:
+      type: "object"
+      additionalProperties: false
+      required: ["progress_id","revision","graph","layout","updated_at"]
+      properties:
+        progress_id: {"$ref":"#/components/schemas/Uuid"}
+        revision:
+          type: "integer"
+          minimum: 1
+          maximum: 9007199254740991
+        graph: {"$ref":"#/components/schemas/AnnotationGraph"}
+        layout:
+          type: "object"
+          additionalProperties: true
+        updated_at:
+          type: "string"
+          format: "date-time"
+    SubmitRequest:
+      type: "object"
+      additionalProperties: false
+      required: ["diagram_confirmed"]
+      properties:
+        diagram_confirmed:
+          type: "boolean"
+          description: "关系阶段必须为 true，切分和要素阶段必须为 false。"
+    SubmissionReceipt:
+      type: "object"
+      additionalProperties: false
+      required: ["submission_id","progress_id","draft_revision","state","stage_at_commit","waiting_for_others_at_commit"]
+      properties:
+        submission_id: {"$ref":"#/components/schemas/Uuid"}
+        progress_id: {"$ref":"#/components/schemas/Uuid"}
+        draft_revision:
+          type: "integer"
+          minimum: 1
+          maximum: 9007199254740991
+        state:
+          type: "string"
+          const: "SUBMITTED"
+        stage_at_commit: {"$ref":"#/components/schemas/Stage"}
+        waiting_for_others_at_commit:
+          type: "boolean"
+    Submission:
+      type: "object"
+      additionalProperties: false
+      required: ["submission_id","assignment_id","progress_id","phase","draft_revision","graph","layout","submitted_at"]
+      properties:
+        submission_id: {"$ref":"#/components/schemas/Uuid"}
+        assignment_id: {"$ref":"#/components/schemas/Uuid"}
+        progress_id: {"$ref":"#/components/schemas/Uuid"}
+        phase: {"$ref":"#/components/schemas/Phase"}
+        draft_revision:
+          type: "integer"
+          minimum: 1
+          maximum: 9007199254740991
+        graph: {"$ref":"#/components/schemas/AnnotationGraph"}
+        layout:
+          type: "object"
+          additionalProperties: true
+        submitted_at:
+          type: "string"
+          format: "date-time"
+    ReviewInput:
+      type: "object"
+      additionalProperties: false
+      required: ["input_sha256"]
+      properties:
+        input_sha256: {"$ref":"#/components/schemas/Digest"}
+    InputSnapshot:
+      type: "object"
+      additionalProperties: false
+      required: ["assignment_id","submission_id"]
+      properties:
+        assignment_id: {"$ref":"#/components/schemas/Uuid"}
+        submission_id: {"$ref":"#/components/schemas/Uuid"}
+    SegmentationMetric:
+      type: "object"
+      additionalProperties: false
+      required: ["metric_version","matched","denominator","passes"]
+      properties:
+        metric_version:
+          type: "string"
+          const: "metrics-v1"
+        matched:
+          type: "integer"
+          minimum: 0
+        denominator:
+          type: "integer"
+          minimum: 1
+        passes:
+          type: "boolean"
+    ReviewVariant:
+      type: ["object","null"]
+      additionalProperties: false
+      required: ["id","label","unit"]
+      properties:
+        id: {"$ref":"#/components/schemas/Uuid"}
+        label: {type: ["string","null"]}
+        unit: {type: ["string","null"]}
+    ComparisonRow:
+      type: object
+      additionalProperties: false
+      required: ["object_key","left","right","differences"]
+      properties:
+        object_key: {type: string, description: "审查内的原文区间键或递归关系键"}
+        left: {"$ref":"#/components/schemas/ReviewVariant"}
+        right: {"$ref":"#/components/schemas/ReviewVariant"}
+        differences:
+          type: array
+          items: {enum: ["LABEL","UNIT","DIRECTION","MISSING"]}
+    ReviewIssue:
+      type: "object"
+      additionalProperties: false
+      required: ["issue_id","object_key","blocking","resolved"]
+      properties:
+        issue_id: {"$ref":"#/components/schemas/Uuid"}
+        object_key:
+          type: "string"
+          minLength: 1
+          maxLength: 300
+        decision:
+          anyOf:
+            - {"$ref":"#/components/schemas/Decision"}
+            - {type: "null"}
+        blocking:
+          type: "boolean"
+        resolved:
+          type: "boolean"
+    ExpertText:
+      type: string
+      minLength: 1
+      maxLength: 2000
+    ExpertEdit:
+      oneOf:
+        -
+          type: object
+          additionalProperties: false
+          required: [step, input_sha256, object_key, question, basis]
+          properties:
+            step: {type: string, enum: [OPEN]}
+            input_sha256: {$ref: "#/components/schemas/Digest"}
+            object_key: {type: string, minLength: 1, maxLength: 300, description: 整图使用 GRAPH 或传本审查对照行的对象键}
+            question: {$ref: "#/components/schemas/ExpertText"}
+            basis: {$ref: "#/components/schemas/ExpertText"}
+        -
+          type: object
+          additionalProperties: false
+          required: [step, case_id, input_sha256, participants, meeting_date, opinion]
+          properties:
+            step: {type: string, enum: [OPINION]}
+            case_id: {$ref: "#/components/schemas/Uuid"}
+            input_sha256: {$ref: "#/components/schemas/Digest"}
+            participants: {type: string, minLength: 1, maxLength: 500}
+            meeting_date: {type: string, format: date}
+            opinion: {$ref: "#/components/schemas/ExpertText"}
+        -
+          type: object
+          additionalProperties: false
+          required: [step, case_id, input_sha256, adopted, reason]
+          properties:
+            step: {type: string, enum: [RESOLVE]}
+            case_id: {$ref: "#/components/schemas/Uuid"}
+            input_sha256: {$ref: "#/components/schemas/Digest"}
+            adopted: {type: boolean}
+            reason: {$ref: "#/components/schemas/ExpertText"}
+    ExpertEvent:
+      oneOf:
+        -
+          type: object
+          additionalProperties: false
+          required: [step, case_id, author_id, recorded_at, revision, details]
+          properties:
+            step: {type: string, enum: [OPEN]}
+            case_id: {$ref: "#/components/schemas/Uuid"}
+            author_id: {$ref: "#/components/schemas/Uuid"}
+            recorded_at: {type: string, format: date-time}
+            revision: {type: integer, minimum: 2}
+            details:
+              type: object
+              additionalProperties: false
+              required: [object_key, question, basis]
+              properties:
+                object_key: {type: string, minLength: 1, maxLength: 300, description: 整图使用 GRAPH 或传本审查对照行的对象键}
+                question: {$ref: "#/components/schemas/ExpertText"}
+                basis: {$ref: "#/components/schemas/ExpertText"}
+        -
+          type: object
+          additionalProperties: false
+          required: [step, case_id, author_id, recorded_at, revision, details]
+          properties:
+            step: {type: string, enum: [OPINION]}
+            case_id: {$ref: "#/components/schemas/Uuid"}
+            author_id: {$ref: "#/components/schemas/Uuid"}
+            recorded_at: {type: string, format: date-time}
+            revision: {type: integer, minimum: 2}
+            details:
+              type: object
+              additionalProperties: false
+              required: [participants, meeting_date, opinion]
+              properties:
+                participants: {type: string, minLength: 1, maxLength: 500}
+                meeting_date: {type: string, format: date}
+                opinion: {$ref: "#/components/schemas/ExpertText"}
+        -
+          type: object
+          additionalProperties: false
+          required: [step, case_id, author_id, recorded_at, revision, details]
+          properties:
+            step: {type: string, enum: [RESOLVE]}
+            case_id: {$ref: "#/components/schemas/Uuid"}
+            author_id: {$ref: "#/components/schemas/Uuid"}
+            recorded_at: {type: string, format: date-time}
+            revision: {type: integer, minimum: 2}
+            details:
+              type: object
+              additionalProperties: false
+              required: [adopted, reason]
+              properties:
+                adopted: {type: boolean}
+                reason: {$ref: "#/components/schemas/ExpertText"}
+    Review:
+      type: "object"
+      additionalProperties: false
+      required: ["review_id","work_item_id","phase","status","revision","input_sha256","inputs","segmentation_metric","candidate","diagram_checked_revision","issues","expert_events"]
+      if:
+        required: [trial_reason]
+        properties:
+          trial_reason: {type: string}
+      then:
+        properties:
+          inputs: {maxItems: 1}
+          segmentation_metric: {type: "null"}
+          candidate: {type: "null"}
+      else:
+        properties:
+          inputs: {minItems: 2}
+      properties:
+        trial_reason: {"$ref":"#/components/schemas/TrialReason"}
+        expert_events:
+          type: array
+          items: {"$ref":"#/components/schemas/ExpertEvent"}
+        source_map:
+          type: object
+          description: "按快照 ID、来源对象 ID 两层索引裁定稿对象 ID。只列当前图中存在的对应对象。"
+          additionalProperties:
+            type: object
+            additionalProperties: {"$ref":"#/components/schemas/Uuid"}
+        comparison:
+          type: array
+          items: {"$ref":"#/components/schemas/ComparisonRow"}
+        impact: {type: array, items: {type: object}}
+        impact_sha256: {"$ref":"#/components/schemas/Digest"}
+        reason: {type: ["string","null"]}
+        document: {"$ref":"#/components/schemas/Document"}
+        review_id: {"$ref":"#/components/schemas/Uuid"}
+        work_item_id: {"$ref":"#/components/schemas/Uuid"}
+        phase: {"$ref":"#/components/schemas/Phase"}
+        status:
+          type: "string"
+          enum: ["OPEN","APPROVED","SUPERSEDED","SIGNED"]
+        revision:
+          type: "integer"
+          minimum: 1
+          maximum: 9007199254740991
+        input_sha256: {"$ref":"#/components/schemas/Digest"}
+        inputs:
+          type: "array"
+          items: {"$ref":"#/components/schemas/InputSnapshot"}
+          minItems: 1
+          maxItems: 2
+        segmentation_metric:
+          anyOf:
+            - {"$ref":"#/components/schemas/SegmentationMetric"}
+            -
+              type: "null"
+        candidate:
+          anyOf:
+            - {"$ref":"#/components/schemas/DraftEdit"}
+            -
+              type: "null"
+        diagram_checked_revision:
+          anyOf:
+            -
+              type: "integer"
+              minimum: 1
+              maximum: 9007199254740991
+            -
+              type: "null"
+        issues:
+          type: "array"
+          items: {"$ref":"#/components/schemas/ReviewIssue"}
+    AlignRequest:
+      type: "object"
+      additionalProperties: false
+      required: ["input_sha256","segments","reason"]
+      properties:
+        input_sha256: {"$ref":"#/components/schemas/Digest"}
+        segments:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Span"}
+          minItems: 1
+          maxItems: 10000
+        reason:
+          type: "string"
+          minLength: 1
+          maxLength: 2000
+    ReturnRequest:
+      type: "object"
+      additionalProperties: false
+      required: ["input_sha256","assignment_ids","reason"]
+      properties:
+        input_sha256: {"$ref":"#/components/schemas/Digest"}
+        impact_sha256:
+          description: "退回已批准的上游阶段时，必须附上预览的受影响版本摘要。"
+          $ref: "#/components/schemas/Digest"
+        assignment_ids:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Uuid"}
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+        reason:
+          type: "string"
+          minLength: 1
+          maxLength: 2000
+    Decision:
+      type: "object"
+      additionalProperties: false
+      required: ["issue_id","action","reason"]
+      properties:
+        issue_id: {"$ref":"#/components/schemas/Uuid"}
+        action:
+          type: "string"
+          enum: ["ADOPT","EDIT","DISMISS"]
+        reason:
+          type: "string"
+          minLength: 1
+          maxLength: 2000
+        source_submission_id: {"$ref":"#/components/schemas/Uuid"}
+        source_object_id: {"$ref":"#/components/schemas/Uuid"}
+    ReviewDraftEdit:
+      type: "object"
+      additionalProperties: false
+      required: ["input_sha256","graph","layout","decisions"]
+      properties:
+        input_sha256: {"$ref":"#/components/schemas/Digest"}
+        graph: {"$ref":"#/components/schemas/AnnotationGraph"}
+        layout:
+          type: "object"
+          additionalProperties: true
+        decisions:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Decision"}
+    FinalizedResult:
+      type: "object"
+      additionalProperties: false
+      required: ["result_id","work_item_id","review_id","review_revision","input_sha256","signed_by","signed_at","stage"]
+      properties:
+        result_id: {"$ref":"#/components/schemas/Uuid"}
+        work_item_id: {"$ref":"#/components/schemas/Uuid"}
+        review_id: {"$ref":"#/components/schemas/Uuid"}
+        review_revision:
+          type: "integer"
+          minimum: 1
+          maximum: 9007199254740991
+        input_sha256: {"$ref":"#/components/schemas/Digest"}
+        signed_by: {"$ref":"#/components/schemas/Uuid"}
+        signed_at:
+          type: "string"
+          format: "date-time"
+        stage:
+          type: "string"
+          const: "FINALIZED"
+    ArchiveRequest:
+      type: object
+      additionalProperties: false
+      required: [mode, prefix, result_ids]
+      properties:
+        mode: {type: string, enum: [RESEARCH, TRAINING]}
+        prefix: {type: string, maxLength: 120}
+        result_ids: {type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: {$ref: "#/components/schemas/Uuid"}}
+    ArchiveJob:
+      type: object
+      required: [id, created_by, created_at, request, state, progress, failure, finished_at, expires_at, sha256, size_bytes]
+      properties:
+        id: {$ref: "#/components/schemas/Uuid"}
+        created_by: {$ref: "#/components/schemas/Uuid"}
+        created_at: {type: string, format: date-time}
+        request: {$ref: "#/components/schemas/ArchiveRequest"}
+        state: {type: string, enum: [QUEUED, RUNNING, READY, FAILED, EXPIRED]}
+        progress: {type: integer, minimum: 0, maximum: 20}
+        failure: {type: [string, "null"]}
+        finished_at: {type: [string, "null"], format: date-time}
+        expires_at: {type: [string, "null"], format: date-time}
+        sha256: {type: [string, "null"], pattern: "^[0-9a-f]{64}$"}
+        size_bytes: {type: [integer, "null"]}
+    FileDownload:
+      type: object
+      required: [archive_id, result_id, actor_id, occurred_at, filename, size_bytes, sha256]
+      properties:
+        archive_id: {type: [string, "null"], format: uuid}
+        result_id: {type: [string, "null"], format: uuid}
+        actor_id: {$ref: "#/components/schemas/Uuid"}
+        occurred_at: {type: string, format: date-time}
+        filename: {type: string}
+        size_bytes: {type: integer, minimum: 1}
+        sha256: {type: string, pattern: "^[0-9a-f]{64}$"}
+    ArchiveJobPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/ArchiveJob"}}
+        next_cursor: {type: [string, "null"]}
+    FileDownloadPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/FileDownload"}}
+        next_cursor: {type: [string, "null"]}
+    ResultPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [result_id, work_item_id, title, version_no, signed_at]
+            properties:
+              result_id: {"$ref":"#/components/schemas/Uuid"}
+              work_item_id: {"$ref":"#/components/schemas/Uuid"}
+              title: {type: string, minLength: 1, maxLength: 200}
+              version_no: {type: integer, minimum: 1}
+              signed_at: {type: string, format: date-time}
+        next_cursor: {type: [string, "null"]}
+    ResultExport:
+      type: "object"
+      additionalProperties: false
+      required: ["export_version","result","document","guide","segment_set_id","source_submission_ids","graph","layout","source_map"]
+      properties:
+        export_version:
+          type: "string"
+          const: "1.0"
+        result: {"$ref":"#/components/schemas/FinalizedResult"}
+        document: {"$ref":"#/components/schemas/Document"}
+        guide: {"$ref":"#/components/schemas/GuideSummary"}
+        segment_set_id: {"$ref":"#/components/schemas/Uuid"}
+        source_submission_ids:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          minItems: 2
+          maxItems: 2
+          uniqueItems: true
+        graph: {"$ref":"#/components/schemas/AnnotationGraph"}
+        layout:
+          type: "object"
+          additionalProperties: true
+        source_map:
+          type: object
+          description: "两份来源提交 ID 分别映射原对象 ID 到定稿对象 ID。"
+          minProperties: 2
+          maxProperties: 2
+          propertyNames: {format: uuid}
+          additionalProperties:
+            type: object
+            propertyNames: {format: uuid}
+            additionalProperties: {"$ref":"#/components/schemas/Uuid"}
+  responses:
+    BadRequest:
+      description: "字段或头部不合法，或幂等接口缺少 Idempotency-Key。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            badHeader:
+              value:
+                code: "INVALID_PRECONDITION"
+                message: "请提供该操作要求的单个强版本令牌。"
+                request_id: "req-m004"
+            badRequest:
+              value:
+                code: "INVALID_REQUEST"
+                message: "请求字段不完整或格式错误。"
+                request_id: "req-m004"
+    Unauthorized:
+      description: "会话缺失、已过期或登录失败。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            unauthenticated:
+              value:
+                code: "UNAUTHENTICATED"
+                message: "请登录后继续。"
+                request_id: "req-m004"
+    Forbidden:
+      description: "账号已认证，但缺少已知资源上的动作权限，或 CSRF 校验失败。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            forbidden:
+              value:
+                code: "FORBIDDEN"
+                message: "当前角色没有此操作权限。"
+                request_id: "req-m004"
+            csrf:
+              value:
+                code: "CSRF_INVALID"
+                message: "请刷新 CSRF 令牌。"
+                request_id: "req-m004"
+    NotFound:
+      description: "资源不存在，或超出当前账号可见范围。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            hidden:
+              value:
+                code: "NOT_FOUND"
+                message: "未找到该资源。"
+                request_id: "req-m004"
+    DraftNotFound:
+      description: "资源不可见，或本人尚未创建当前尝试的草稿。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            uncreated:
+              value:
+                code: "DRAFT_NOT_CREATED"
+                message: "当前尝试还没有保存过。"
+                request_id: "req-m004"
+            hidden:
+              value:
+                code: "NOT_FOUND"
+                message: "未找到该资源。"
+                request_id: "req-m004"
+    PracticeConflict:
+      description: "尝试 ID 或修订号不匹配，先重新读取本人副本。"
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ApiError"}
+          example: {code: "ATTEMPT_CONFLICT", message: "其他窗口已更新练习，请核对最新版本。", request_id: "req-practice-01"}
+    PreconditionRequired:
+      description: "未发送接口要求的条件头。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            missing:
+              value:
+                code: "PRECONDITION_REQUIRED"
+                message: "保存、提交或签发需要先读取相应版本。"
+                request_id: "req-m004"
+    VersionConflict:
+      description: "当前可写资源的条件校验未通过。只向有权限的账号返回最新版令牌和修订号。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/VersionError"}
+          examples:
+            staleDraft:
+              value:
+                code: "DRAFT_VERSION_CONFLICT"
+                message: "草稿已在别处更新。"
+                request_id: "req-m004"
+                latest_etag: "\"draft-00000000-0000-4000-8000-000000000041-r8\""
+                current_revision: 8
+            firstSaveRace:
+              value:
+                code: "DRAFT_ALREADY_EXISTS"
+                message: "草稿已由另一个页面创建。"
+                request_id: "req-m004"
+                latest_etag: "\"draft-00000000-0000-4000-8000-000000000041-r1\""
+                current_revision: 1
+            staleReview:
+              value:
+                code: "REVIEW_VERSION_CONFLICT"
+                message: "裁定稿已有新修订。"
+                request_id: "req-m004"
+                latest_etag: "\"review-00000000-0000-4000-8000-000000000061-OPEN-r6\""
+                current_revision: 6
+    WorkflowConflict:
+      description: "当前业务状态阻止执行或重复请求的内容不等价。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            oldAttempt:
+              value:
+                code: "PROGRESS_STALE"
+                message: "当前尝试已更换，请刷新工作台。"
+                request_id: "req-m004"
+            wrongStage:
+              value:
+                code: "STAGE_CONFLICT"
+                message: "当前阶段不允许此操作。"
+                request_id: "req-m004"
+            newInputs:
+              value:
+                code: "REVIEW_INPUT_CHANGED"
+                message: "审查所依据的提交已经更新。"
+                request_id: "req-m004"
+            blocked:
+              value:
+                code: "SIGNATURE_BLOCKED"
+                message: "请先处理阻断分歧并确认当前图示。"
+                request_id: "req-m004"
+            keyReused:
+              value:
+                code: "IDEMPOTENCY_KEY_REUSED"
+                message: "同一个幂等键已用于其他请求内容。"
+                request_id: "req-m004"
+            otherFinalResult:
+              value:
+                code: "ALREADY_FINALIZED"
+                message: "本轮已有不同内容的定稿。"
+                request_id: "req-m004"
+            otherSubmission:
+              value:
+                code: "SUBMISSION_ALREADY_EXISTS"
+                message: "本次尝试已提交了另一修订。"
+                request_id: "req-m004"
+            uploadChanged:
+              value:
+                code: "DOCUMENT_PREVIEW_CHANGED"
+                message: "文件与本次确认所依据的预览不一致。"
+                request_id: "req-m004"
+            threshold:
+              value:
+                code: "SEGMENT_THRESHOLD_NOT_MET"
+                message: "切分一致性须严格超过 80%。"
+                request_id: "req-m004"
+    InvalidBusinessData:
+      description: "请求格式正确但数据未通过领域校验。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            invalidGraph:
+              value:
+                code: "GRAPH_INVALID"
+                message: "有一条关系引用了已删除的命题。"
+                request_id: "req-m004"
+                issues:
+                  -
+                    path: "/graph/relations/0/args/1"
+                    code: "DANGLING_REFERENCE"
+                    message: "当前图中找不到目标节点。"
+            invalidData:
+              value:
+                code: "INVALID_BUSINESS_DATA"
+                message: "请求数据未通过业务规则。"
+                request_id: "req-m004"
+    UploadTooLarge:
+      description: "文件超过部署配置上限。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            limit:
+              value:
+                code: "UPLOAD_TOO_LARGE"
+                message: "上传文件超过允许大小。"
+                request_id: "req-m004"
+    ParserUnavailable:
+      description: "解析进程暂不可用，保留原件稍后重试。"
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ApiError"}
+          example: {code: PARSER_UNAVAILABLE, message: "解析服务暂不可用，请稍后重试。", request_id: "req-m405"}
+    UnsupportedInput:
+      description: "不支持此格式，文件损坏或加密。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            media:
+              value:
+                code: "UNSUPPORTED_INPUT"
+                message: "请核对格式，支持 UTF-8 TXT、PDF 和 DOCX。"
+                request_id: "req-m004"
+    RateLimited:
+      description: "登录请求过多。"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/ApiError"}
+          examples:
+            rate:
+              value:
+                code: "RATE_LIMITED"
+                message: "请求过于频繁，请稍后再试。"
+                request_id: "req-m004"
+  securitySchemes:
+    sessionCookie:
+      type: "apiKey"
+      in: "cookie"
+      name: "JSESSIONID"
+      description: "开发环境为 JSESSIONID，HTTPS 生产环境为 __Host-LAS。写操作还要求同会话的 CSRF 头。"

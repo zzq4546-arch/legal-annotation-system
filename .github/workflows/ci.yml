@@ -1,0 +1,35 @@
+name: Engineering checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25.0.2'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.16.0'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Contracts and sample tests
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -r requirements-dev.txt
+          python -X utf8 -B scripts/check_sample.py
+          python -X utf8 -B scripts/check_openapi.py
+          python -X utf8 -B -m unittest discover -s tests
+      - name: Migration, build and Chrome
+        run: ./scripts/verify.ps1

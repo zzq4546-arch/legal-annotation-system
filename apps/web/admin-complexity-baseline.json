@@ -1,0 +1,241 @@
+{
+  "method": "complexity.test.mjs 同口径（TS AST；函数/方法/箭头各从1起算；if/循环/catch/case/条件表达式/&&/||/?? 各+1）",
+  "measuredAt": "2026-12-18",
+  "directory": "admin",
+  "files": 11,
+  "functions": 525,
+  "overThreshold": 38,
+  "maxComplexity": 26,
+  "threshold": 5,
+  "policy": "只减不增：admin/ 中任何 >5 的函数必须存在于基线且复杂度不得上升；新函数一律不得 >5。src/ 原阈值 5 不变。",
+  "entries": {
+    "admin/AdminCenter.tsx|ProjectsView#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "ProjectsView",
+      "complexity": 26,
+      "line": 252
+    },
+    "admin/ProjectSetupWizard.tsx|ProjectSetupWizard#1": {
+      "file": "admin/ProjectSetupWizard.tsx",
+      "name": "ProjectSetupWizard",
+      "complexity": 25,
+      "line": 46
+    },
+    "admin/AdminCenter.tsx|UsersView#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "UsersView",
+      "complexity": 21,
+      "line": 111
+    },
+    "admin/ProjectLifecycle.tsx|ProjectLifecycle#1": {
+      "file": "admin/ProjectLifecycle.tsx",
+      "name": "ProjectLifecycle",
+      "complexity": 21,
+      "line": 24
+    },
+    "admin/AdminCenter.tsx|ProjectWizard#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "ProjectWizard",
+      "complexity": 20,
+      "line": 217
+    },
+    "admin/ProjectSetupWizard.tsx|MemberStep#1": {
+      "file": "admin/ProjectSetupWizard.tsx",
+      "name": "MemberStep",
+      "complexity": 15,
+      "line": 217
+    },
+    "admin/AdminCenter.tsx|adminApi#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "adminApi",
+      "complexity": 14,
+      "line": 8
+    },
+    "admin/ProjectSetupWizard.tsx|ConfirmStep#1": {
+      "file": "admin/ProjectSetupWizard.tsx",
+      "name": "ConfirmStep",
+      "complexity": 14,
+      "line": 293
+    },
+    "admin/AdminCenter.tsx|AdminCenter#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "AdminCenter",
+      "complexity": 13,
+      "line": 61
+    },
+    "admin/PublicPages.tsx|LoginPublicMeta#1": {
+      "file": "admin/PublicPages.tsx",
+      "name": "LoginPublicMeta",
+      "complexity": 13,
+      "line": 56
+    },
+    "admin/AdminCenter.tsx|Settings#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "Settings",
+      "complexity": 11,
+      "line": 329
+    },
+    "admin/HomeExtras.tsx|HomeExtras#1": {
+      "file": "admin/HomeExtras.tsx",
+      "name": "HomeExtras",
+      "complexity": 11,
+      "line": 6
+    },
+    "admin/PublicPages.tsx|InvitePage#1": {
+      "file": "admin/PublicPages.tsx",
+      "name": "InvitePage",
+      "complexity": 11,
+      "line": 22
+    },
+    "admin/WorkspaceSwitcher.tsx|WorkspaceSwitcher#1": {
+      "file": "admin/WorkspaceSwitcher.tsx",
+      "name": "WorkspaceSwitcher",
+      "complexity": 11,
+      "line": 14
+    },
+    "admin/AdminCenter.tsx|submit#3": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "submit",
+      "complexity": 10,
+      "line": 224
+    },
+    "admin/AdminCenter.tsx|EditUser#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "EditUser",
+      "complexity": 9,
+      "line": 160
+    },
+    "admin/AdminCenter.tsx|SpecialAccess#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "SpecialAccess",
+      "complexity": 9,
+      "line": 293
+    },
+    "admin/PublicPages.tsx|ActivationPage#1": {
+      "file": "admin/PublicPages.tsx",
+      "name": "ActivationPage",
+      "complexity": 9,
+      "line": 8
+    },
+    "admin/AdminCenter.tsx|回调#212": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "回调",
+      "complexity": 8,
+      "line": 302
+    },
+    "admin/AdminCenter.tsx|Backups#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "Backups",
+      "complexity": 8,
+      "line": 313
+    },
+    "admin/HomeExtras.tsx|load#1": {
+      "file": "admin/HomeExtras.tsx",
+      "name": "load",
+      "complexity": 8,
+      "line": 8
+    },
+    "admin/InvitesPanel.tsx|InvitesPanel#1": {
+      "file": "admin/InvitesPanel.tsx",
+      "name": "InvitesPanel",
+      "complexity": 8,
+      "line": 32
+    },
+    "admin/ProjectSetupWizard.tsx|formFromSetup#1": {
+      "file": "admin/ProjectSetupWizard.tsx",
+      "name": "formFromSetup",
+      "complexity": 8,
+      "line": 41
+    },
+    "admin/AdminCenter.tsx|ImportUsers#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "ImportUsers",
+      "complexity": 7,
+      "line": 184
+    },
+    "admin/HomeActions.tsx|HomeActions#1": {
+      "file": "admin/HomeActions.tsx",
+      "name": "HomeActions",
+      "complexity": 7,
+      "line": 7
+    },
+    "admin/NotificationBell.tsx|NotificationBell#1": {
+      "file": "admin/NotificationBell.tsx",
+      "name": "NotificationBell",
+      "complexity": 7,
+      "line": 16
+    },
+    "admin/NotificationBell.tsx|read#1": {
+      "file": "admin/NotificationBell.tsx",
+      "name": "read",
+      "complexity": 7,
+      "line": 47
+    },
+    "admin/ProjectSetupWizard.tsx|saveBasic#1": {
+      "file": "admin/ProjectSetupWizard.tsx",
+      "name": "saveBasic",
+      "complexity": 7,
+      "line": 90
+    },
+    "admin/ProjectStatusBanner.tsx|ProjectStatusBanner#1": {
+      "file": "admin/ProjectStatusBanner.tsx",
+      "name": "ProjectStatusBanner",
+      "complexity": 7,
+      "line": 2
+    },
+    "admin/PublicPages.tsx|PublicRoute#1": {
+      "file": "admin/PublicPages.tsx",
+      "name": "PublicRoute",
+      "complexity": 7,
+      "line": 106
+    },
+    "admin/AdminCenter.tsx|回调#33": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "回调",
+      "complexity": 6,
+      "line": 127
+    },
+    "admin/AdminCenter.tsx|回调#86": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "回调",
+      "complexity": 6,
+      "line": 189
+    },
+    "admin/AdminCenter.tsx|Overview#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "Overview",
+      "complexity": 6,
+      "line": 98
+    },
+    "admin/AdminCenter.tsx|Permissions#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "Permissions",
+      "complexity": 6,
+      "line": 206
+    },
+    "admin/AdminCenter.tsx|Runtime#1": {
+      "file": "admin/AdminCenter.tsx",
+      "name": "Runtime",
+      "complexity": 6,
+      "line": 308
+    },
+    "admin/ProjectSetupWizard.tsx|回调#48": {
+      "file": "admin/ProjectSetupWizard.tsx",
+      "name": "回调",
+      "complexity": 6,
+      "line": 286
+    },
+    "admin/ProjectSetupWizard.tsx|resume#1": {
+      "file": "admin/ProjectSetupWizard.tsx",
+      "name": "resume",
+      "complexity": 6,
+      "line": 70
+    },
+    "admin/ProjectSetupWizard.tsx|startProject#1": {
+      "file": "admin/ProjectSetupWizard.tsx",
+      "name": "startProject",
+      "complexity": 6,
+      "line": 118
+    }
+  }
+}

@@ -1,0 +1,22 @@
+<configuration>
+  <property name="DIR" value="${LAS_LOG_DIR:-../../.local/operations}"/>
+  <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${DIR}/service.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>${DIR}/service.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+      <maxFileSize>10MB</maxFileSize>
+      <maxHistory>14</maxHistory>
+      <totalSizeCap>200MB</totalSizeCap>
+    </rollingPolicy>
+    <encoder><pattern>%date{ISO8601} %level %msg%n%nopex</pattern><charset>UTF-8</charset></encoder>
+  </appender>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <filter class="ch.qos.logback.classic.filter.ThresholdFilter"><level>WARN</level></filter>
+    <encoder><pattern>%date{ISO8601} %level %msg%n%nopex</pattern></encoder>
+  </appender>
+  <!-- 框架、解析器和 JDBC 的异常消息可能带原始输入。生产日志只允许固定字段。 -->
+  <logger name="operations" level="INFO" additivity="false">
+    <appender-ref ref="FILE"/><appender-ref ref="CONSOLE"/>
+  </logger>
+  <root level="OFF"/>
+</configuration>

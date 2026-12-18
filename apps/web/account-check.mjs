@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { manage } from './account.mjs'
+
+export async function checkAccounts(cfg,browser,page,db) {
+  assert.equal(cfg.LAS_JDBC,'jdbc:postgresql://127.0.0.1:56593/annotation_rehearsal')
+  const root = 'https://127.0.0.1:18493/api/v1'
+  const suffix = randomBytes(6).toString('hex')
+  const boss = 'lead_'+suffix, user = 'member_'+suffix
+  const password = randomBytes(16).toString('hex')
+  const other = await browser.newPage({ignoreHTTPSErrors:true})
+  const get = (p,path)=>p.request.get(root+path)
+  async function write(p,path,data,method='POST') {
+    const {token} = await (await get(p,'/auth/csrf')).json()
+    const res = await p.request.fetch(root+path,{method,data,headers:{'X-CSRF-Token':token}})
+    return res.status()
+  }
+  const issue = (action,login=user)=>manage(cfg,action,login)
+  const redeem = code=>write(other,'/auth/password',{login:user,code,password})
+  const login = ()=>write(other,'/auth/login',{login:user,password})
+  const code = await manage(cfg,'create',boss,'权限回归 '+suffix)
+  await assert.rejects(()=>issue('disable',boss))
+  await assert.rejects(()=>issue('create',boss))
+  page.setDefaultTimeout(6000)
+  await page.getByRole('button',{name:'密码帮助'}).click()
+  for (const [field,text] of Object.entries({login:boss,code,password,confirm:password}))
+    await page.locator('input[name='+field+']').fill(text)
+  await page.getByRole('button',{name:'保存新密码'}).click()
+  await page.getByText('密码已设置，请用新密码登录。').waitFor()
+  await page.getByLabel('账号').fill(boss)
+  await page.getByLabel('密码',{exact:true}).fill(password)
+  await page.getByRole('button',{name:'登录',exact:true}).click()
+  await page.getByText(boss,{exact:true}).waitFor()
+  const {projects:[project]} = await (await get(page,'/me')).json()
+  assert.deepEqual(project.capabilities,['MANAGE_WORK'])
+  assert.equal((await get(page,'/projects/'+project.project_id+'/exports')).status(),403)
+  const members = '/projects/'+project.project_id+'/members'
+  const first = await issue('create')
+  const fresh = await issue('reset')
+  assert.equal(await redeem(first),400)
+  const conn = db.getPgClient('annotation_rehearsal','127.0.0.1')
+  await conn.connect()
+  try {
+    await conn.query('UPDATE account_codes SET expires_at=now() WHERE user_id=(SELECT id FROM users WHERE login=$1)',[user])
+  } finally { await conn.end() }
+  assert.equal(await redeem(fresh),400)
+  const valid = await issue('reset')
+  assert.equal((await other.request.post(root+'/auth/password',{data:{login:user,password,code:valid}})).status(),403)
+  assert.deepEqual((await Promise.all([redeem(valid),redeem(valid)])).sort(),[204,400])
+  assert.equal(await login(),204)
+  assert.equal((await get(other,members)).status(),404)
+  const grant = (previous,capabilities)=>write(page,members,{login:user,previous,capabilities},'PUT')
+  assert.equal(await grant([],['ANNOTATE']),200)
+  assert.equal((await get(other,members)).status(),403)
+  assert.equal(await grant(['ANNOTATE'],[]),200)
+  assert.equal((await get(other,'/me')).status(),401)
+  assert.equal(await login(),204)
+  assert.equal(await redeem(await issue('reset')),204)
+  assert.equal((await get(other,'/me')).status(),401)
+  assert.equal(await login(),204)
+  const obsolete = await issue('reset')
+  await issue('disable')
+  assert.equal((await get(other,'/me')).status(),401)
+  const active = await issue('enable')
+  assert.equal(await redeem(obsolete),400)
+  assert.equal(await login(),401)
+  assert.equal(await redeem(active),204)
+  assert.equal(await login(),204)
+  assert.equal(await write(other,'/auth/logout',undefined),204)
+  assert(!(await other.context().cookies()).some(c=>c.name==='__Host-LAS'))
+  console.log('PASS activation / expiry / replay / CSRF / isolation / revoke / password / disable / logout')
+}

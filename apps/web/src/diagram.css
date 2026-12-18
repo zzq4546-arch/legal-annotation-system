@@ -1,0 +1,38 @@
+.diagram { gap: 11px; }
+.diagram .line { gap: 8px; }
+.diagram .line small { color: var(--text-tertiary); }
+.diagram-scroll { overflow: auto; max-height: 580px; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--radius-md); }
+.diagram svg { display: block; margin: 0 auto; }
+.diagram g { cursor: pointer; touch-action: none; }
+.diagram text { user-select: none; }
+.figure-preview { flex-basis: 100%; min-width: 0; }
+.figure-preview svg { display: block; width: 100%; max-height: 520px; }
+html[data-theme="dark"] .figure-preview svg { background: #fff; border-radius: var(--radius-md); padding: 8px; }
+.diagram [data-handle] { cursor: crosshair; stroke: var(--surface); }
+.workspace .diagram select { width: auto; min-height: 33px; font-size: var(--fs-xs); padding: 5px 9px; }
+.diagram .actions { gap: 7px; }
+.diagram .actions label { display: flex; gap: 7px; align-items: center; }
+.diagram .actions strong { flex: 1 1 200px; }
+.diagram marker path { fill: var(--diagram-marker); }
+.diagram line[data-attack="false"] { stroke: var(--diagram-edge); }
+.diagram line[data-attack="true"] { stroke: var(--diagram-attack); }
+.diagram line { transition: stroke var(--dur-state) var(--ease-standard), stroke-width var(--dur-state) var(--ease-standard), opacity var(--dur-state) var(--ease-standard); }
+.diagram line[data-related="false"] { opacity: .42; }
+.diagram line[data-related="true"] { stroke-width: 2.8; opacity: 1; }
+.diagram line[data-attack="false"][data-related="true"] { stroke: var(--accent); }
+.diagram line.connector { stroke: var(--diagram-handle); stroke-dasharray: 5 3; }
+.diagram [data-node] g { fill: var(--text-primary); font-family: var(--sans); }
+.diagram [data-node] rect { fill: var(--surface); transition: fill var(--dur-state) var(--ease-standard), stroke var(--dur-state) var(--ease-standard); }
+.diagram [data-node] circle:not([data-handle]):not([data-support="true"]) { fill: var(--surface); transition: fill var(--dur-state) var(--ease-standard), stroke var(--dur-state) var(--ease-standard); }
+.diagram [data-node] :is(rect, circle[stroke]) { stroke: var(--diagram-node-border); transition: stroke var(--dur-state) var(--ease-standard), stroke-width var(--dur-state) var(--ease-standard); }
+.diagram [data-node] circle[data-support="true"] { fill: var(--diagram-support); }
+.diagram [data-node] text[stroke] { stroke: var(--surface); }
+.diagram .legend { justify-self: start; }
+.diagram .legend small { display: block; margin-top: 4px; }
+.diagram .enlarge { margin-left: auto; padding: 6px 10px; min-height: 33px; font-size: var(--fs-xs); }
+.workspace .diagram:fullscreen { overflow: auto; background: var(--surface); margin: 0; border: none; border-radius: 0; padding: 18px; }
+.workspace .diagram:fullscreen .diagram-scroll { max-height: 76dvh; }
+.diagram g[data-node]:hover rect, .diagram g[data-node]:hover circle:not([data-handle]) { stroke: var(--accent); stroke-width: 2.7px; }
+.diagram g[data-active="true"] rect, .diagram g[data-active="true"] circle:not([data-handle]) { stroke: var(--accent); stroke-width: 3px; }
+.diagram g[data-node]:focus-visible { outline: none; }
+.diagram g[data-node]:focus-visible rect, .diagram g[data-node]:focus-visible circle:not([data-handle]) { stroke: var(--accent); stroke-width: 3px; }
