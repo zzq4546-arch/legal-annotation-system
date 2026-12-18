@@ -1,4 +1,4 @@
-/* 标识与字体：以墨色排版为主，深墨绿和朱砂只用于很小的识别细节。 */
+/* 标识与字体：以墨色排版为主，深灰色只用于很小的识别细节。 */
 .brand { display: inline-flex; align-items: center; justify-content: flex-start; gap: 9px; min-width: 0; white-space: nowrap; color: var(--text-primary); }
 .brand-mark { flex: none; display: block; overflow: visible; }
 .mark-frame, .mark-link { stroke: var(--logo-ink); fill: none; stroke-linecap: round; }

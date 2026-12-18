@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 56" width="320" height="56" role="img" aria-label="法律论证标注系统">
   <g transform="translate(2 4)">
-  <rect x="6.5" y="5.5" width="35" height="37" rx="10" fill="none" stroke="#25483F" stroke-width="2.4"/>
-  <path d="M17.2 33.4C19.6 27 21.4 21 24 16.4M24 16.4C26.6 21 28.4 27 30.8 33.4" fill="none" stroke="#25483F" stroke-width="2.3" stroke-linecap="round"/>
-  <path d="M19.8 38.3H28.2" fill="none" stroke="#963D32" stroke-width="2" stroke-linecap="round"/>
-  <circle cx="24" cy="15.4" r="3.4" fill="#963D32"/>
-  <circle cx="16.4" cy="34" r="3.1" fill="#FFFFFF" stroke="#25483F" stroke-width="2.1"/>
-  <circle cx="31.6" cy="34" r="3.1" fill="#FFFFFF" stroke="#25483F" stroke-width="2.1"/>
+  <rect x="6.5" y="5.5" width="35" height="37" rx="10" fill="none" stroke="#404040" stroke-width="2.4"/>
+  <path d="M17.2 33.4C19.6 27 21.4 21 24 16.4M24 16.4C26.6 21 28.4 27 30.8 33.4" fill="none" stroke="#404040" stroke-width="2.3" stroke-linecap="round"/>
+  <path d="M19.8 38.3H28.2" fill="none" stroke="#181818" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="24" cy="15.4" r="3.4" fill="#181818"/>
+  <circle cx="16.4" cy="34" r="3.1" fill="#FFFFFF" stroke="#404040" stroke-width="2.1"/>
+  <circle cx="31.6" cy="34" r="3.1" fill="#FFFFFF" stroke="#404040" stroke-width="2.1"/>
   </g>
   <text x="66" y="31" fill="#191A19" font-family="'Noto Serif SC','Source Han Serif SC','Songti SC',STSong,SimSun,serif" font-size="25" font-weight="700" letter-spacing="2.2">法律论证</text>
   <text x="204" y="30" fill="#626560" font-family="'Noto Sans SC','PingFang SC','Microsoft YaHei UI',sans-serif" font-size="12" font-weight="500" letter-spacing="3.6">标注系统</text>
-  <path d="M204 40H302" stroke="#963D32" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>
+  <path d="M204 40H302" stroke="#181818" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>
 </svg>

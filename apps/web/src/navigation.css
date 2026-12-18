@@ -3,7 +3,7 @@
 .app-shell[data-layout="sidebar"][data-collapsed="true"] { grid-template-columns: var(--rail-collapsed) minmax(0, 1fr); }
 .app-shell[data-layout="topbar"] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 
-/* 侧栏：中性石灰底，深灰图标，选中项只加轻背景和一条细小墨绿标线。 */
+/* 侧栏：浅灰底，选中项使用深灰图标和标线。 */
 .rail { position: sticky; top: 0; height: 100dvh; min-width: 0; display: flex; flex-direction: column; padding: 15px 10px 11px; background: var(--sidebar); border-right: 1px solid var(--divider); }
 .rail-head { display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-height: 38px; overflow: clip; margin-bottom: 15px; }
 .rail-head .brand { justify-content: flex-start; margin: 0; min-width: 0; }
@@ -17,7 +17,7 @@
 .rail .nav-item:hover:not(:disabled), .rail .rail-action:hover:not(:disabled) { background: var(--hover); color: var(--text-primary); }
 .rail .nav-item:hover svg, .rail .rail-action:hover svg { color: var(--text-primary); }
 .rail .nav-item[aria-current="page"] { background: var(--selected); color: var(--text-primary); font-weight: 600; }
-.rail .nav-item[aria-current="page"] svg { color: var(--text-primary); }
+.rail .nav-item[aria-current="page"] svg { color: var(--accent); }
 .rail .nav-item[aria-current="page"]::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; background: var(--accent); border-radius: 0 2px 2px 0; }
 .rail-foot { grid-template-columns: minmax(0,1fr); margin-top: auto; padding-top: 9px; border-top: 1px solid var(--divider); display: grid; gap: 3px; }
 .rail-account { display: flex; align-items: center; gap: 2px; min-width: 0; }
