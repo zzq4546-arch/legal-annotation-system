@@ -1,5 +1,6 @@
 """Only run on an isolated GitHub runner with its disposable PostgreSQL service."""
 import os
+import json
 from pathlib import Path
 import secrets
 import re
@@ -10,7 +11,7 @@ import urllib.request
 root = Path(__file__).resolve().parents[2]
 os.chdir(root)
 local = root / '.local'
-if (local / 'db.properties').exists():
+if any((local / name).exists() for name in ['db.properties', 'credentials.json', 'accounts.properties']):
     raise RuntimeError('Refusing to overwrite an existing database configuration')
 local.mkdir(exist_ok=True)
 owner, app = secrets.token_hex(24), secrets.token_hex(24)
@@ -20,7 +21,10 @@ subprocess.run(['psql', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-v'
 config = local / 'db.properties'
 config.write_text(f'spring.datasource.url=jdbc:postgresql://127.0.0.1:55432/annotation\nspring.datasource.password={app}\nspring.flyway.password={owner}\n')
 config.chmod(0o600)
-os.environ.update(LOCAL_API_URL='http://127.0.0.1:8080', LOCAL_WEB_URL='http://127.0.0.1:5173', M1_TEST_DB='isolated')
+credentials = local / 'credentials.json'
+credentials.write_text(json.dumps({'owner': owner, 'app': app}))
+credentials.chmod(0o600)
+os.environ.update(LOCAL_DB_PORT='55432', LOCAL_API_URL='http://127.0.0.1:8080', LOCAL_WEB_URL='http://127.0.0.1:5173', M1_TEST_DB='isolated')
 processes, logs = [], []
 def run(args, cwd=root):
     # Only fixed phase labels and numeric exit codes go into annotations.
@@ -85,3 +89,5 @@ finally:
     for log in logs:
         log.close()
     config.unlink(missing_ok=True)
+    credentials.unlink(missing_ok=True)
+    (local / 'accounts.properties').unlink(missing_ok=True)
