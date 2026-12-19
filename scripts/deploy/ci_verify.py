@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import secrets
+import re
 import subprocess
 import time
 import urllib.request
@@ -28,8 +29,16 @@ def run(args, cwd=root):
               ('node', 'workflow.mjs'): 'browser-workflow'}
     phase = labels[tuple(args[:2])]
     print('::notice::Starting phase ' + phase, flush=True)
-    result = subprocess.run(args, cwd=cwd)
+    capture = phase == 'browser-workflow'
+    result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE if capture else None,
+                            stderr=subprocess.STDOUT if capture else None, text=True)
     if result.returncode:
+        if capture:
+            # Never print captured output; export only whitelisted source locations.
+            allowed = {p.name for p in (root/'apps/web').glob('*.mjs')}
+            for filename, line, column in re.findall(r'/([A-Za-z0-9_-]+[.]mjs):(\d+):(\d+)', result.stdout):
+                if filename in allowed:
+                    print(f'::error::Browser callsite {filename}:{line}:{column}', flush=True)
         print(f'::error::Phase {phase} exited with code {result.returncode}', flush=True)
         raise RuntimeError('Phase failed: ' + phase)
 def start(args, cwd, name):
