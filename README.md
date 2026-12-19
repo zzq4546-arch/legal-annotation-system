@@ -2,19 +2,17 @@
 
 面向法律研究与教学的多人标注工具。两名标注员独立切分裁判文书的说理部分，主裁核对分歧并统一切分。团队随后标注命题和论证关系，生成可追溯到原文的论证图。
 
-**当前适用于本地演示与合成数据演练。** 真实法律材料和账号凭据请保留在受控环境中。50 个会话同时更新已有草稿的延迟仍需优化。
+## 在线使用
 
-## 快速体验
+系统已部署至服务器，普通用户无需下载或安装本项目，也无需在本地配置 Java、Node.js 或数据库。
 
-准备 Windows x64、PowerShell 7.4+、JDK 25、Node.js 24 和 Google Chrome。首次启动需要联网下载依赖。
+1. 联系项目负责人获取服务器访问链接或项目邀请链接。
+2. 使用浏览器打开链接，按邀请指引注册或使用已有账号登录。
+3. 进入已授权的项目，按角色开展标注、裁定、管理或教学练习。
 
-```powershell
-git clone https://github.com/zzq4546-arch/legal-annotation-system.git
-cd legal-annotation-system
-.\start-pilot.cmd
-```
+建议使用 Chrome 或 Edge 浏览器。编辑过程中请留意保存状态，离开页面前确认修改已保存。如遇连接或权限问题，请联系项目负责人。
 
-启动器会准备本地 PostgreSQL、构建前后端并打开负责人页面。在启动窗口输入角色编号，可以分别体验标注员、主裁、教师和学生的操作。保存工作后输入 `0` 退出。本机入口为 `http://127.0.0.1:15807`，数据保存在被 Git 忽略的 `.local/` 下。
+**当前为受控试点阶段。** 请仅在获准范围内使用系统，不要上传未经授权的真实法律材料。正式采集前仍需完成目标环境验收。
 
 ## 功能
 
@@ -32,16 +30,8 @@ cd legal-annotation-system
 | [docs/contracts](docs/contracts/) | 标注图 JSON Schema 和合成样例 |
 | [scripts](scripts/) | 启动、契约检查、自动化验收与打包 |
 
-## 开发与验证
+## 开发与验证（仅供开发者）
 
-分别启动前后端请参阅[开发指南](docs/GUIDE.md)。在独立的干净副本中，可用 PowerShell 7 执行以下检查。契约检查需要 Python 3.10+，建议使用虚拟环境。
-
-```powershell
-python -m pip install -r requirements-dev.txt
-python -X utf8 scripts/check_sample.py
-python -X utf8 scripts/check_openapi.py
-python -X utf8 -m unittest discover -s tests
-pwsh -NoProfile -File scripts/verify.ps1
-```
+本仓库用于源码维护和技术研究。开发者如需搭建开发环境、运行测试或复现验收，请参阅[开发指南](docs/GUIDE.md)。
 
 [试点手册](docs/PILOT.md) · [API 契约](docs/api/openapi.yaml) · [数据库说明](docs/database/README.md) · [局域网演练](docs/M6-10-LAN.md) · [发布检查](docs/RELEASE.md)
