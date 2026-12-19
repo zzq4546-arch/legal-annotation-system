@@ -22,7 +22,16 @@ config.chmod(0o600)
 os.environ.update(LOCAL_API_URL='http://127.0.0.1:8080', LOCAL_WEB_URL='http://127.0.0.1:5173', M1_TEST_DB='isolated')
 processes, logs = [], []
 def run(args, cwd=root):
-    subprocess.run(args, cwd=cwd, check=True)
+    # Only fixed phase labels and numeric exit codes go into annotations.
+    labels = {('npm', 'ci'): 'dependency-install', ('npm', 'test'): 'frontend-tests',
+              ('npm', 'run'): 'frontend-build-or-smoke', ('sh', 'mvnw'): 'java-verify',
+              ('node', 'workflow.mjs'): 'browser-workflow'}
+    phase = labels[tuple(args[:2])]
+    print('::notice::Starting phase ' + phase, flush=True)
+    result = subprocess.run(args, cwd=cwd)
+    if result.returncode:
+        print(f'::error::Phase {phase} exited with code {result.returncode}', flush=True)
+        raise RuntimeError('Phase failed: ' + phase)
 def start(args, cwd, name):
     log = (local / (name + '.log')).open('w+')
     logs.append(log)
@@ -36,6 +45,7 @@ try:
     start(['node', 'node_modules/vite/bin/vite.js', '--port', '5173'], root/'apps/web', 'ci-web')
     for _ in range(90):
         if any(p.poll() is not None for p in processes):
+            print('::error::Phase application-start exited early', flush=True)
             raise RuntimeError('Application exited')
         try:
             with urllib.request.urlopen('http://127.0.0.1:5173/actuator/health/readiness', timeout=3) as response:
@@ -45,6 +55,7 @@ try:
             pass
         time.sleep(1)
     else:
+        print('::error::Phase readiness timed out', flush=True)
         raise RuntimeError('Readiness timed out')
     run(['npm', 'run', 'smoke'], root/'apps/web')
     run(['node', 'workflow.mjs'], root/'apps/web')
