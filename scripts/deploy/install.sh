@@ -3,6 +3,10 @@
 set -eu
 [ "$(id -u)" = 0 ]
 cd "$(dirname "$0")"
+if ! command -v aria2c >/dev/null 2>&1; then
+    apt-get update
+    apt-get install -y --no-install-recommends aria2
+fi
 install -d -m 755 /usr/local/lib/las-autodeploy
 install -m 644 agent.py /usr/local/lib/las-autodeploy/agent.py
 install -d -m 750 /var/lib/las-deploy

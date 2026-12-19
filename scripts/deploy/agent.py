@@ -209,6 +209,16 @@ def poll(retry=False):
                 raise ValueError('Invalid asset URL')
             if assets[name]['size'] > limit:
                 raise ValueError('Asset too large')
+            if name == 'las-release.tar.gz':
+                run(['/usr/bin/aria2c', '--no-conf=true', '--check-certificate=true',
+                     '--max-connection-per-server=16', '--split=16', '--min-split-size=1M',
+                     '--connect-timeout=20', '--timeout=60', '--max-tries=5', '--retry-wait=5',
+                     '--file-allocation=none', '--auto-file-renaming=false',
+                     '--console-log-level=warn', '--summary-interval=0', '--download-result=hide',
+                     '--enable-color=false', '--dir=' + str(tmp), '--out=' + name, url], timeout=900)
+                if (tmp/name).stat().st_size != assets[name]['size']:
+                    raise ValueError('Asset size mismatch')
+                continue
             with urllib.request.urlopen(url, timeout=900) as source, (tmp/name).open('wb') as dest:
                 count = 0
                 while chunk := source.read(1024*1024):
