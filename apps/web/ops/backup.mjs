@@ -5,6 +5,7 @@ import { resolve, join, isAbsolute, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
+import { pruneRetention } from './retention.mjs'
 
 export const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex')
 const segment = 16777216
@@ -26,7 +27,10 @@ export function config(env) {
   const url = /^jdbc:postgresql:\/\/127\.0\.0\.1:(\d+)\/(annotation_prod|annotation_rehearsal)$/.exec(env.LAS_JDBC)
   if (!url || !env.LAS_BACKUP_PASSWORD || !isAbsolute(env.LAS_PG_BIN??'') || !isAbsolute(env.LAS_BACKUP_DIR??''))
     throw Error('请检查专用库、备份凭据及两个绝对路径')
-  return {bin:env.LAS_PG_BIN,dir:realpathSync(env.LAS_BACKUP_DIR),connection:{
+  const retentionDays=env.LAS_BACKUP_RETENTION_DAYS===undefined?null:Number(env.LAS_BACKUP_RETENTION_DAYS)
+  if(retentionDays!==null && (!Number.isInteger(retentionDays) || retentionDays<1 || retentionDays>365))
+    throw Error('请检查备份保留天数')
+  return {bin:env.LAS_PG_BIN,dir:realpathSync(env.LAS_BACKUP_DIR),retentionDays,connection:{
     host:'127.0.0.1',port:Number(url[1]),database:url[2],user:'las_backup',
     password:env.LAS_BACKUP_PASSWORD, connectionTimeoutMillis:5000}}
 }
@@ -125,7 +129,9 @@ export async function backup(cfg,force=false) {
     if(force || !base || Date.now()-base.created>=86400000) base=full(cfg,cluster)
     if(!/^base-[0-9a-f-]{36}$/.test(base.base) ||
        digest(join(cfg.dir,base.base,'backup_manifest'))!==base.manifest) throw Error('全量清单异常')
-    return await checkpoint(db,cfg.dir,base)
+    const point=await checkpoint(db,cfg.dir,base)
+    if(cfg.retentionDays!=null) console.log('保留策略',JSON.stringify(pruneRetention(cfg.dir,cfg.retentionDays)))
+    return point
   } finally { await db.end() }
 }
 
@@ -138,7 +144,7 @@ if(resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
       const point=await backup(cfg,mode==='full')
       console.log(new Date(point.at).toISOString(),point.name,'已校验')
     } catch(e) {
-      console.error('备份失败，未更新成功标记',e.code??e.message)
+      console.error('备份或保留策略失败，请检查成功标记和日志',e.code??e.message)
       if(mode!=='watch') { process.exitCode=1; break }
     }
     if(mode==='watch') await sleep(300000)

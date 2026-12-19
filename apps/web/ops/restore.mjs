@@ -1,6 +1,6 @@
 import { join, resolve, basename, dirname, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { cpSync, copyFileSync, mkdirSync, appendFileSync, writeFileSync, realpathSync, lstatSync } from 'node:fs'
+import { cpSync, copyFileSync, chmodSync, appendFileSync, writeFileSync, realpathSync, lstatSync } from 'node:fs'
 import { chain, digest, read, tool } from './backup.mjs'
 
 // 仅恢复本单位可信介质。恢复目录必须全新，禁止就地替换或自动接入原流量。
@@ -17,11 +17,12 @@ export function restore(bin,vault,point,target) {
     throw Error('全量清单不一致')
   const keys=Object.keys(p.wal)
   if(!keys.length || chain(keys[0],keys.at(-1)).length!==keys.length) throw Error('归档段不连续')
-  mkdirSync(dst,{mode:0o700})
+  // cpSync 自行创建全新目标；预建目录会与 errorOnExist 在 Node 24 下冲突。
   cpSync(base,dst,{recursive:true,force:false,errorOnExist:true,filter:src=>{
     if(lstatSync(src).isSymbolicLink()) throw Error('拒绝外部链接')
     return true
   }})
+  chmodSync(dst,0o700)
   tool(bin,'pg_verifybackup',[basename(dst)],dirname(dst))
   // 在隔离目录中补齐全量之后的日志。没有网络恢复或回退到其他主库的路径。
   for(const key of chain(keys[0],keys.at(-1))) {

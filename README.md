@@ -34,6 +34,19 @@ cd legal-annotation-system
 
 ## 开发与验证
 
+### Ubuntu 24.04 ECS 部署
+
+单机 ECS 部署需要 JDK 25、Node.js 24、PostgreSQL 17 和 Chrome。部署脚本、HTTPS 入口、证书自动续期、备份保留及隔离恢复流程见：
+
+- [ECS 部署与运维记录](docs/ECS-DEPLOYMENT.md)
+- [公网 HTTPS 与自动续期](docs/ECS-PUBLIC-ACCESS.md)
+
+`scripts/ecs-*.py` 与 `scripts/ecs-smoke.mjs` 记录本次部署和验收步骤，包含目标 ECS 的固定路径；初始化和开户脚本仅用于首次部署。凭据、证书私钥、数据库及本机运行文件不提交到仓库。
+
+备份保留回归可在 `apps/web` 目录使用 Node.js 24 执行 `node --test ops/retention.test.mjs`。该测试使用临时样例，结束后自动清理。部署验证范围和公网接入条件以两份记录为准。
+
+### 本地开发
+
 分别启动前后端请参阅[开发指南](docs/GUIDE.md)。在独立的干净副本中，可用 PowerShell 7 执行以下检查。契约检查需要 Python 3.10+，建议使用虚拟环境。
 
 ```powershell
