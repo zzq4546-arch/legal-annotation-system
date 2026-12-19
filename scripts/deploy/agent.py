@@ -172,7 +172,13 @@ def poll(retry=False):
     blocked = STATE/'failed-commit'
     if blocked.exists() and blocked.read_text().strip() == sha and not retry:
         return
-    workflows = api('/actions/workflows/deploy.yml/runs?branch=main&event=workflow_run&per_page=10')['workflow_runs']
+    try:
+        workflows = api('/actions/workflows/deploy.yml/runs?branch=main&event=workflow_run&per_page=10')['workflow_runs']
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        status('waiting', sha, current_sha())
+        return
     candidates = [r for r in workflows if r['head_sha'] == sha]
     if not candidates:
         status('waiting', sha, current_sha())
