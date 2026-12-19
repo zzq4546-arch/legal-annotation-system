@@ -1,0 +1,106 @@
+name: Deploy main to ECS
+on:
+  workflow_run:
+    workflows: [Engineering checks]
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: ecs-main-deployment
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build tested main
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+      CI_RUN_ID: ${{ github.event.workflow_run.id }}
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Check tested commit
+        id: target
+        run: |
+          test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+          echo "sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
+      - name: Build Linux runtime
+        run: |
+          npm --prefix apps/web ci --ignore-scripts --no-audit --no-fund
+          npm --prefix apps/web test
+          npm --prefix apps/web run build
+          cd apps/api
+          sh mvnw -B -ntp -DskipTests package
+      - name: Package release
+        run: python3 scripts/deploy/package.py --output "$RUNNER_TEMP/las-package"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: ${{ runner.temp }}/las-package/*
+          retention-days: 3
+          if-no-files-found: error
+  publish:
+    name: Publish tested main
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_SHA: ${{ needs.build.outputs.sha }}
+    outputs:
+      published: ${{ steps.release.outputs.published }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          path: release
+      - name: Publish main release
+        id: release
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [ "$latest" != "$DEPLOY_SHA" ]; then
+            echo 'Main advanced; this release is superseded.'
+            echo 'published=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="ecs-$DEPLOY_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" release/las-release.tar.gz release/las-release.sha256 --repo "$GITHUB_REPOSITORY" --target "$DEPLOY_SHA" --prerelease --latest=false --title "ECS main ${DEPLOY_SHA:0:12}" --notes-file release/provenance.json
+          echo 'published=true' >> "$GITHUB_OUTPUT"
+  verify:
+    name: Verify public deployment
+    needs: [build, publish]
+    if: needs.publish.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DEPLOY_SHA: ${{ needs.build.outputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+      - name: Wait for ECS and verify public version
+        run: python3 scripts/deploy/verify_public.py --commit "$DEPLOY_SHA" --timeout 1500
