@@ -77,7 +77,7 @@
 .segment-main[aria-pressed="true"] .segment-label-line { color: var(--text-primary); font-weight: 600; }
 .segment-body-text { display: block; min-width: 0; color: var(--text-body); font: 450 calc(var(--reading-size) - 2px)/1.7 var(--reading-font); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .segment-body-text .is-clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.segment-remove { position: absolute; top: 7px; right: 8px; flex: none; min-height: 27px; height: 27px; padding: 4px 9px; font-size: var(--fs-xs); border-radius: var(--radius-sm); color: var(--danger); opacity: .78; }
+.segment-remove { position: absolute; top: 7px; right: 8px; flex: none; min-height: 27px; min-width: 40px; height: 27px; padding: 4px 9px; font-size: var(--fs-xs); border-radius: var(--radius-sm); color: var(--danger); opacity: .78; }
 .segment-remove:hover:not(:disabled) { opacity: 1; background: var(--danger-soft); color: var(--danger); }
 .segment-expand { margin: -5px 12px 8px 13px; justify-self: start; min-height: 24px; padding: 0 4px; font-size: var(--fs-xs); color: var(--text-tertiary); }
 .segment-tools, .initial-cut { display: grid; gap: 10px; }
