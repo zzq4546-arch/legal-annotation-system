@@ -14,6 +14,13 @@ class DeploymentSafety(unittest.TestCase):
         ci = dict(id=1, head_sha=sha, head_branch='main', event='push', path='.github/workflows/ci.yml', repository={'full_name':agent.REPO}, conclusion='success')
         meta = dict(format=1, repository=agent.REPO, commit=sha, platform='linux', arch='x64', node_major=24, java_major=25, run_id=2, run_attempt=1, ci_run_id=1)
         return meta,sha,workflow,ci,[dict(name='Publish tested main', conclusion='success')]
+    def test_health_and_github_use_separate_accept_headers(self):
+        with patch.object(agent.urllib.request, 'urlopen') as opened:
+            opened.return_value.__enter__.return_value.read.return_value = b'{}'
+            for url, expected in [(agent.BASE+'/actuator/health/readiness','application/json'), (agent.API+'/actions/runs','application/vnd.github+json')]:
+                agent.request(url)
+                self.assertEqual(opened.call_args.args[0].get_header('Accept'), expected)
+
     def test_accept_successful_main(self):
         agent.validate(*self.fixture())
     def test_reject_failed_or_pr_or_foreign(self):

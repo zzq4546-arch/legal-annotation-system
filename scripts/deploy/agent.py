@@ -26,7 +26,8 @@ RELEASES = Path('/opt/las-releases')
 CURRENT = Path('/opt/las-current')
 
 def request(url, limit=2_000_000):
-    req = urllib.request.Request(url, headers={'User-Agent': 'las-deployment/1', 'Accept': 'application/vnd.github+json'})
+    accept = 'application/vnd.github+json' if url.startswith(API + '/') else 'application/json'
+    req = urllib.request.Request(url, headers={'User-Agent': 'las-deployment/1', 'Accept': accept})
     with urllib.request.urlopen(req, timeout=60) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
