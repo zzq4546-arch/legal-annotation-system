@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { Health } from './Health'
 import { useSession } from './useSession'
 import { setPassword, SessionError, type Credentials, type User } from './session'
+
 import { AdminCenter } from '../admin/AdminCenter'
+import { Workspace } from './Workspace'
 import { LoginPublicMeta, PublicRoute } from '../admin/PublicPages'
 import { CreateProjectLayer, NoticeLine } from '../admin/OverlayLayers'
 import { HomeExtras } from '../admin/HomeExtras'
@@ -18,7 +20,9 @@ import './segmentation.css'
 import './diagram.css'
 import './motion.css'
 import '../admin/admin.css'
-import { Workspace } from './Workspace'
+
+import { Learning } from './Learning'
+import './learning.css'
 import { Practice } from './Practice'
 import { Brand, Icon } from './Studio'
 import { EmptyState } from './Feedback'
@@ -142,7 +146,7 @@ function AppSurface({ user, busy, notice, selected, select, onReload, login, exi
     <div className="login-stage">
       <section className="login-story">
         <Brand hero animated />
-        <p className="login-lead">协作标注裁判文书，梳理法律论证结构。</p>
+        <p className="login-lead">学习法律论证，协作标注裁判文书。</p>
       </section>
       <div className="login-panel">
         <h2 className="login-form-title">登录</h2>
@@ -199,7 +203,7 @@ function LoginForm({ busy, onLogin }: LoginProps) {
 }
 
 function LoginButton({ locked, reset }: { locked: boolean; reset: boolean }) {
-  return <button disabled={locked}>{locked ? '请稍候…' : reset ? '保存新密码' : '登录'}<Icon name="进入"/></button>
+  return <button className="ink" disabled={locked}>{locked ? '请稍候…' : reset ? '保存新密码' : '登录'}<Icon name="进入"/></button>
 }
 
 function PasswordFields({ reset, locked, help }: { reset: boolean; locked: boolean; help: () => void }) {
@@ -227,54 +231,30 @@ type HomeProps = {
   onCreateProject: () => void
 }
 
-function homeSummary(user: User) {
-  if (user.projects.length + user.classes.length === 0) return '暂无可访问的项目或班级'
-  return '以下是你当前可进入的研究项目与教学班级。'
-}
-
-function HomeOverview({ user }: { user: User }) {
-  return <section className="home-overview" aria-label="工作概览">
-    <div className="home-overview-copy"><p className="home-overline">工作概览</p><p className="home-summary">{homeSummary(user)}</p></div>
-    <dl className="home-stats">
-      <div><dt>可进入项目</dt><dd>{user.projects.length}</dd></div>
-      <div><dt>班级</dt><dd>{user.classes.length}</dd></div>
-    </dl>
-  </section>
-}
-
 function Home({ user, busy, notice, onLogout, onOpen, onSettings, onOpenAdmin, onCreateProject }: HomeProps) {
   const [selected, select] = useState('')
   const room = user.classes.find(item => item.class_id === selected)
   if (room) return <Practice room={room} user={user} notice={notice} back={() => select('')} logout={onLogout} onSettings={onSettings}/>
   return (
-    <main className="home">
+    <main className="home teaching-home">
       <header className="identity">
         <Brand />
         <HomeActions user={user} busy={busy} onOpenAdmin={onOpenAdmin} onCreateProject={onCreateProject} onLogout={onLogout} onSettings={onSettings}/>
         </header>
       {notice && <div role="alert">{notice}</div>}
-      <HomeOverview user={user} />
-      <HomeExtras user={user} onCreateProject={onCreateProject} />
-      <Rooms user={user} busy={busy} onOpen={onOpen} onClass={select} />
+      <Learning user={user}
+        rooms={<Rooms user={user} busy={busy} onOpen={onOpen} onClass={select} classes/>}
+        projects={<>
+          <Rooms user={user} busy={busy} onOpen={onOpen} onClass={select} classes={false}/>
+          <HomeExtras user={user} />
+        </>}/>
       <Health />
     </main>
   )
 }
 
-function Rooms({ user, busy, onOpen, onClass }: Omit<HomeProps, 'onLogout' | 'notice' | 'onSettings' | 'onOpenAdmin' | 'onCreateProject'> & { onClass: (id: string) => void }) {
-  return <div className="shelves">
-    {user.projects.length + user.classes.length === 0 && <EmptyState title="暂无可访问的项目。" hint="请联系项目负责人，将你加入项目或班级后再回来查看。"/>}
-    {user.projects.length > 0 && <section>
-      <h2><Icon name="项目" size={19}/>我的项目</h2>
-      <div className="shelf-list">{user.projects.map(project => (
-        <article key={project.project_id}>
-          <div className="shelf-title"><span className="shelf-icon"><Icon name="项目" size={18}/></span><strong>{project.name}</strong></div>
-          <button className="quiet" disabled={busy}
-            onClick={() => onOpen(user.user_id + '/' + project.project_id)}>进入项目<Icon name="进入" size={16}/></button>
-        </article>
-      ))}</div>
-    </section>}
-    {user.classes.length > 0 && <section>
+function Rooms({ user, busy, onOpen, onClass, classes }: Omit<HomeProps, 'onLogout' | 'notice' | 'onSettings' | 'onOpenAdmin' | 'onCreateProject'> & { classes: boolean; onClass: (id: string) => void }) {
+  if (classes) return user.classes.length ? <div className="shelves"><section>
       <h2><Icon name="班级管理" size={19}/>我的班级</h2>
       <div className="shelf-list">{user.classes.map(item => (
         <article key={item.class_id}>
@@ -283,7 +263,23 @@ function Rooms({ user, busy, onOpen, onClass }: Omit<HomeProps, 'onLogout' | 'no
           <button className="quiet" disabled={busy} onClick={() => onClass(item.class_id)}>班级练习<Icon name="进入" size={16}/></button>
         </article>
       ))}</div>
+    </section></div> : null
+  return <div className="shelves">
+    {user.projects.length + user.classes.length === 0 && <EmptyState title="暂无可访问的项目。" hint="请老师把你的账号加入班级，或使用项目邀请码。"/>}
+    {user.projects.length > 0 && <section>
+      <h2><Icon name="项目" size={19}/>我的项目</h2>
+      <div className="shelf-list">{user.projects.map(project => (
+        <article key={project.project_id}>
+          <div className="shelf-title"><span className="shelf-icon"><Icon name="项目" size={18}/></span><strong>{project.name}</strong></div>
+          <div className="lesson-buttons">
+          {project.capabilities.includes('TEACH') && <button className="quiet" disabled={busy}
+            onClick={() => { location.hash = '#/projects/'+project.project_id+'?tab='+encodeURIComponent('学情分析') }}>进入教学</button>}
+          <button className="quiet" disabled={busy}
+            onClick={() => onOpen(user.user_id + '/' + project.project_id)}>进入项目<Icon name="进入" size={16}/></button></div>
+        </article>
+      ))}</div>
     </section>}
+
   </div>
 }
 

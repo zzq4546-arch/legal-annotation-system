@@ -2655,6 +2655,107 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+  "/practice/drills":
+    get:
+      operationId: listMyDrills
+      tags: [教学]
+      summary: 读取本人在有效班级中收到的短练与历次选择
+      responses:
+        "200":
+          description: 交卷前不提供参考选项和解析，choices 按尝试次数升序
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, room, question, choices]
+                  properties:
+                    id: {type: string, format: uuid}
+                    room: {type: string, format: uuid}
+                    question: {$ref: "#/components/schemas/DrillQuestion"}
+                    choices: {type: array, items: {type: integer, enum: [0, 1]}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  "/practice/drills/{id}":
+    post:
+      operationId: answerDrill
+      tags: [教学]
+      summary: 提交指定短练，重复提交同次同答案不增加次数
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: "#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [attempt, choice]
+              properties:
+                attempt: {type: integer, minimum: 1}
+                choice: {type: integer, enum: [0, 1]}
+            example: {attempt: 1, choice: 0}
+      responses:
+        "200": {description: 已提交，请重新读取短练}
+        "400": {description: 非法选项或次数}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: 分派不存在或不可见}
+        "409": {description: 次数冲突或项目只读}
+  "/projects/{project}/classes/{room}/drills":
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: room, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getClassDrillReport
+      tags: [教学]
+      summary: 仅授课教师查看本人班级的题库与分派记录
+      responses:
+        "200":
+          description: 首次与最近选择为 null 表示未交
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [questions, marks]
+                properties:
+                  questions: {type: array, items: {$ref: "#/components/schemas/DrillQuestion"}}
+                  marks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        login: {type: string}
+                        question: {type: string}
+                        first: {type: [integer, "null"]}
+                        latest: {type: [integer, "null"]}
+                        attempts: {type: integer, minimum: 0}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: 班级不存在或不可见}
+    post:
+      operationId: assignDrill
+      tags: [教学]
+      summary: 授课教师需有发布权限，同题同班同人只分派一次
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question, students]
+              additionalProperties: false
+              properties:
+                question: {type: string, maxLength: 64}
+                students: {type: array, minItems: 1, maxItems: 500, items: {type: string, maxLength: 120}}
+            example: {question: support-1, students: [student_a]}
+      responses:
+        "200": {description: 已分派或已存在}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: 班级不存在或不可见}
+        "409": {description: 题目或名单变化，整笔回滚}
+        "422": {description: 人数超出限制}
 components:
   parameters:
     ProjectId:
@@ -2835,6 +2936,20 @@ components:
         maxLength: 4096
   # 历史记录和正式签发使用独立的命名空间。
   schemas:
+    DrillQuestion:
+      type: object
+      required: [id, topic, title, material, prompt, a, b]
+      properties:
+        id: {type: string}
+        topic: {type: string}
+        title: {type: string}
+        material: {type: string}
+        prompt: {type: string}
+        a: {type: string}
+        b: {type: string}
+        correct: {type: [integer, "null"]}
+        explanation: {type: [string, "null"]}
+        follow_up: {type: [string, "null"]}
     QualityRound:
       type: object
       required: [task_id, work_item_id, title, guide_version_id, version, stage, paused, trial, calibrated, feedback, scores]

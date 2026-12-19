@@ -77,17 +77,17 @@ await lab(async ctx => {
   console.log('ENV A exported', JSON.stringify({ resultId, zipBytes: archiveBytes.length, files: archiveInfo.files.length }))
 })
 
-// 环境 B：第二个独立 lab 副本，清空 public schema，由正式 Flyway 迁移链从零升到当前版本（V25），再仅建立必要登录身份/空项目。
+// 环境 B：第二个独立 lab 副本，清空 public schema，由正式 Flyway 迁移链从零升到当前版本（V26），再仅建立必要登录身份/空项目。
 await lab(async ctx => {
   const { rows: [oldUser] } = await ctx.db.query("SELECT login,password_hash FROM users WHERE login='manager'")
   await ctx.db.query('DROP SCHEMA public CASCADE')
   await ctx.db.query('CREATE SCHEMA public')
   await ctx.db.query('ALTER SCHEMA public OWNER TO annotation_owner')
   await ctx.db.query('GRANT USAGE ON SCHEMA public TO annotation_app')
-  // 正式迁移链（V1…V25），不再手造 flyway_schema_history；V24/V25 的占位符、触发器、CHECK 与审计全部由 Flyway 执行。
+  // 正式迁移链（V1…V26），不再手造 flyway_schema_history；V24 至 V26 的占位符、触发器、CHECK 与审计全部由 Flyway 执行。
   migrate({ LAS_JDBC: 'jdbc:postgresql://127.0.0.1:' + ctx.port + '/annotation_rehearsal', LAS_OWNER_PASSWORD: ctx.secrets.owner })
   const { rows: [schema] } = await ctx.db.query('SELECT version FROM runtime_schema')
-  assert.match(schema.version, /^2[45]$/, '正式迁移后数据库应至少为 V24/V25，实际 ' + schema.version)
+  assert.match(schema.version, /^26$/, '正式迁移后数据库应为 V26，实际 ' + schema.version)
   const { rows: [newUser] } = await ctx.db.query('INSERT INTO users(login,password_hash) VALUES ($1,$2) RETURNING id', [oldUser.login, oldUser.password_hash])
   const { rows: [project] } = await ctx.db.query("INSERT INTO projects(name) VALUES ('M6-08 空白环境B') RETURNING id")
   await ctx.db.query('INSERT INTO project_members(project_id,user_id,can_manage,can_annotate,can_review,can_export,can_teach,can_publish_examples) VALUES ($1,$2,true,true,true,true,true,true)', [project.id, newUser.id])

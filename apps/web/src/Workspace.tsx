@@ -10,6 +10,7 @@ import { Tasks, Rounds } from './Tasks'
 import { Reimports } from './Reimports'
 import { Quality } from './Quality'
 import { Results } from './Results'
+import { Teaching } from './Teaching'
 import { Classes } from './Classes'
 import { PublishExamples } from './PublishExamples'
 import { usePreferences } from './PreferencesProvider'
@@ -46,6 +47,7 @@ function availableTabs(project: Project) {
     质量看板: manage || roles.includes('LEAD_REVIEW'),
     定稿下载: roles.includes('EXPORT'),
     班级管理: roles.includes('TEACH'),
+    学情分析: roles.includes('TEACH'),
     发布样例: roles.includes('TEACH') && roles.includes('PUBLISH_EXAMPLES'),
     标注指南: true,
     成员权限: manage,
@@ -191,7 +193,8 @@ export function Workspace({ user, project, notice, onBack, onLogout, onSettings,
 
   const pages: Record<string, ReactNode> = {
     发布样例: <PublishExamples project={id} />,
-    班级管理: <Classes project={id} />,
+    班级管理: <Classes project={id} teach={room=>navigate('学情分析',room)}/>,
+    学情分析: <Teaching project={id} initial={selected.resource} manage={()=>navigate('班级管理')} publish={project.capabilities.includes('PUBLISH_EXAMPLES')}/>,
     成员权限: <><Members id={id} /><InvitesPanel key={id} project={id} capabilities={project.capabilities} /><ProjectLifecycle project={project} onReload={onReload} onGone={onBack} /></>,
     归档导入: <Reimports project={id} />,
     定稿下载: <Results project={id} />,

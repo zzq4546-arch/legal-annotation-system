@@ -1,5 +1,7 @@
 # M0-04 首条流程接口说明
 
+[课堂短练、学情与定向补练](teaching.md)
+
 M5 的匿名探针使用根路径 `/health/live` 和 `/health/ready`，无 API 前缀。正常返回 200 和 UP，故障返回 503 和 DOWN。响应仅含 status 字段。应用生成 `X-Request-ID` 响应头，供用户向运维报告错误。已有错误体的 request_id 与该编号相同。终端发放一次性设置码后，用户通过带 CSRF 的 `POST /api/v1/auth/password` 设置密码，成功返回 204，随后正常登录。
 
 接口覆盖单份 UTF-8 TXT、PDF、DOCX 或粘贴正文、两名独立标注员和一名主裁。可供前端和 Spring MVC 实现使用的路径、字段和响应，统一定义在 OpenAPI 3.1.1 文件中。以下示例为契约演练，所有 UUID 为合成值。 [OpenAPI 契约](openapi.yaml)

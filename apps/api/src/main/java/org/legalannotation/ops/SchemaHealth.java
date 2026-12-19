@@ -16,7 +16,7 @@ class SchemaHealth implements HealthIndicator {
     @Override
     public Health health() {
         try {
-            boolean ok = db.sql("SELECT success AND version='25' FROM runtime_schema")
+            boolean ok = db.sql("SELECT success AND version='26' FROM runtime_schema")
                     .query(Boolean.class).optional().orElse(false);
             return ok ? Health.up().build() : Health.down().build();
         } catch (DataAccessException unavailable) {

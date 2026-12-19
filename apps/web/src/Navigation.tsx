@@ -28,10 +28,16 @@ type MenuProps = {
   active?: boolean
 }
 
+function tabTitle(name: string) {
+  const labels: Record<string, string> = { 学情分析: '学情分析与短练', 发布样例: '发布样例练习' }
+  return labels[name] ?? name
+}
+
 const NAV_GROUPS = [
-  ['研究工作', '我的任务', '文书导入', '批量导入', '任务轮次', '质量看板'],
-  ['数据归档', '定稿下载', '归档导入'],
-  ['教学', '班级管理', '发布样例'],
+  ['教学', '班级管理', '学情分析', '发布样例'],
+  ['标注与审查', '我的任务', '任务轮次'],
+  ['文书库', '文书导入', '批量导入'],
+  ['质量与成果', '质量看板', '定稿下载', '归档导入'],
   ['项目设置', '标注指南', '成员权限'],
 ]
 
@@ -186,9 +192,10 @@ function SidebarPanel(props: PanelProps) {
         const allowed = names.filter(name => tabs.includes(name))
         if (!allowed.length) return null
         return <div className="nav-cluster" role="group" aria-label={group} key={group}>
+          {!collapsed && <small className="rail-heading">{group}</small>}
           {allowed.map(name => <button key={name} type="button" className="nav-item" title={name}
             aria-label={name} aria-current={current === name ? 'page' : undefined} onClick={() => onNavigate(name)}>
-            <Icon name={name} size={18}/><span>{name}</span>
+            <Icon name={name} size={18}/><span>{tabTitle(name)}</span>
           </button>)}
         </div>
       })}
@@ -235,7 +242,7 @@ function TopbarTabs({ tabs, current, onNavigate, width }: { tabs: string[]; curr
   </nav>
   return <nav className="topbar-nav" aria-label="项目功能">
     {visible.map(name => <button key={name} type="button" className="topbar-tab"
-      aria-current={current === name ? 'page' : undefined} onClick={() => onNavigate(name)}>{name}</button>)}
+      aria-current={current === name ? 'page' : undefined} aria-label={name} onClick={() => onNavigate(name)}>{tabTitle(name)}</button>)}
     {hidden.length > 0 && <MoreTabs names={hidden} current={current} onNavigate={onNavigate} label="更多功能"
       trigger={<><span>更多</span><Icon name="更多" size={16}/></>}/>}
   </nav>

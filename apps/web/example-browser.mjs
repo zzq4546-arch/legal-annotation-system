@@ -1,3 +1,4 @@
+import { checkDrills } from './drill-browser.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { checkFeedback } from './feedback-browser.mjs'
@@ -78,6 +79,7 @@ export async function checkExamples(context) {
   const results = (await teacher.get('/example-sources')).items.slice(0,2).map(r=>r.result_id)
   assert.equal(results.length,2)
   const [student,device] = students
+  await checkDrills({teacher,room,page,student,other:await signIn('annotator_b')})
   const closed = await checkWindow(teacher,room,results,student,db)
   const { text,batch } = await publishInBrowser(page,room,results)
   const path = '/classes/'+room.class_id+'/examples'

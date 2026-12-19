@@ -4,6 +4,7 @@ const strokes: Record<string,string> = {
   批量导入:'M3 8l9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
   归档导入:'M3 4h18v5H3z M5 9v11h14V9 M10 13h4',
   任务轮次:'M4 5h4v4H4z M4 15h4v4H4z M12 7h8 M12 17h8 M6 10v4',
+  学情分析:'M3 4v17h18 M8 16V9 M13 16V5 M18 16v-4',
   质量看板:'M4 3v17h17 M9 15v-5 M14 15V5 M19 15V8',
   定稿下载:'M12 3v12m-5-5 5 5 5-5 M4 16v4h16v-4',
   班级管理:'M2 9l10-5 10 5-10 5z M6 12v5q6 4 12 0v-5 M22 9v7',
@@ -55,9 +56,9 @@ export function BrandMark({ size = 32, animated = false }: { size?: number; anim
 }
 
 export function Brand({ compact = false, hero = false, animated = false }: { compact?: boolean; hero?: boolean; animated?: boolean }) {
-  if (compact) return <div className="brand brand-compact" aria-label="法律论证标注系统"><BrandMark size={30} animated={animated}/></div>
-  return <div className={hero ? 'brand brand-hero' : 'brand'} aria-label="法律论证标注系统">
+  if (compact) return <div className="brand brand-compact" aria-label="法律论证教学与研究平台"><BrandMark size={30} animated={animated}/></div>
+  return <div className={hero ? 'brand brand-hero' : 'brand'} aria-label="法律论证教学与研究平台">
     <BrandMark size={hero ? 64 : 32} animated={animated}/>
-    <span className="brand-word">{hero ? <strong>法律论证标注系统</strong> : <><strong>法律论证</strong><small>标注系统</small></>}</span>
+    <span className="brand-word">{hero ? <strong>法律论证教学与研究平台</strong> : <><strong>法律论证</strong><small>教学与研究</small></>}</span>
   </div>
 }

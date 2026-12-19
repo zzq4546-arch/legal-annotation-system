@@ -8,7 +8,7 @@ export function HomeActions({ user, busy, onOpenAdmin, onCreateProject, onLogout
   const staff = user.system_role === 'ADMIN' || user.system_role === 'SUPER_ADMIN'
   const role = user.system_role === 'SUPER_ADMIN' ? '超级管理员' : user.system_role === 'ADMIN' ? '系统管理员' : '普通用户'
   return <div className="actions home-actions">
-    <div className="home-user"><span className="avatar" aria-hidden="true">{user.login.slice(0,1).toUpperCase()}</span><div><h1>{user.display_name || user.login}</h1><small>{role} · {user.login}</small></div></div>
+    <div className="home-user"><span className="avatar" aria-hidden="true">{user.login.slice(0,1).toUpperCase()}</span><div><h1>{user.display_name || user.login}</h1><small>{role}</small></div></div>
     <NotificationBell/>
     <LoginPublicMeta signedIn/>
     {staff && <button className="quiet" onClick={onOpenAdmin}><Icon name="设置" size={17}/>系统管理中心</button>}

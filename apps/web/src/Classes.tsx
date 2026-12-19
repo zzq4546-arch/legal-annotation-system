@@ -5,7 +5,7 @@ import { api, message, useAction, useCreation, useList } from './projectApi'
 type Classroom = { class_id: string; name: string }
 type Roster = { revision: string; students: string[] }
 
-export function Classes({ project }: { project: string }) {
+export function Classes({ project, teach }: { project: string; teach: (room:string)=>void }) {
   const list = useList<Classroom>(project, '/classes')
   const [selected, select] = useState('')
   const [name, setName] = useState('')
@@ -29,18 +29,18 @@ export function Classes({ project }: { project: string }) {
           <button disabled={create.pending}>创建班级</button>
         </form>
         <CreationStatus action={create} label="建班" />
-        <ListNotice list={list} empty="创建班级后，就可以添加学生。" hint="点击「新建班级」，再添加学生或发布样例。" />
+        <ListNotice list={list} empty="创建班级后，就可以添加学生。" hint="填写名称并点击“创建班级”，然后添加学生。" />
         {list.items.map(item => <button key={item.class_id} className="choice"
           aria-pressed={current.class_id === item.class_id} onClick={() => select(item.class_id)}>
           {item.name}
         </button>)}
       </section>
-      {current && <ClassMembers key={current.class_id} project={project} room={current} />}
+      {current && <ClassMembers key={current.class_id} project={project} room={current} teach={teach} />}
     </div>
   )
 }
 
-function ClassMembers({ project, room }: { project: string; room: Classroom }) {
+function ClassMembers({ project, room, teach }: { project: string; room: Classroom; teach:(room:string)=>void }) {
   const path = '/classes/' + room.class_id + '/members'
   const [roster, setRoster] = useState<Roster>()
   const [loadError, setLoadError] = useState('')
@@ -93,7 +93,10 @@ function ClassMembers({ project, room }: { project: string; room: Classroom }) {
         </form>
         {notice && <div role="status">{notice}</div>}
         <ErrorNotice error={action.error} />
-        <strong>学生名单（{roster.students.length}）</strong>
+        <div className="lesson-line">
+          <strong>学生名单（{roster.students.length}）</strong>
+          <button className="quiet" onClick={()=>teach(room.class_id)}>查看本班学情与短练</button>
+        </div>
         {roster.students.map(student => <div key={student} className="row line">
           <span>{student}</span>
           <button className="danger" disabled={action.busy}

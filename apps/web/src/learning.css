@@ -1,0 +1,85 @@
+/* 学习页面沿用站点字号、对比度和主题。限定作用域，避免影响文书工作台。 */
+.home.teaching-home { padding:0; max-width:none; background:var(--surface); }
+.teaching-home .identity { padding:14px 3%; flex-wrap:wrap; }
+.teaching-home .home-actions { flex-wrap:wrap; }
+.learning { display:grid; grid-template-columns:222px minmax(0,1fr); min-height:calc(100dvh - 76px); }
+.learning nav { background:var(--sidebar); border-right:1px solid var(--divider); padding:36px 14px; }
+.learning nav small { display:block; margin:0 12px 14px; }
+.learning nav button { width:100%; gap:12px; justify-content:flex-start; background:transparent; color:var(--text-body); padding:11px 14px; margin:2px 0; border:0; font-size:var(--ui-font); font-weight:400; }
+.learning nav button[aria-current], .learning nav button:hover:not(:disabled) { background:var(--selected); color:var(--text-primary); font-weight:600; }
+.learning-body { width:min(89%,1000px); margin:40px auto 60px; min-width:0; }
+.learning .shelves { max-width:none; margin:28px 0; }
+.learning-body > h2,.lesson-detail h2 { font:700 calc(var(--ui-font) + 16px)/1.45 var(--serif); margin:6px 0; }
+.learning p,.teaching p { color:var(--text-secondary); margin:7px 0 13px; line-height:1.75; }
+.lesson-hero,.lesson-box { position:relative; padding:26px; border-radius:14px; border:1px solid var(--border); margin:20px 0 26px; }
+.lesson-hero { background:var(--surface-subtle); padding:32px 35% 32px 34px; }
+.lesson-hero h2 { font:700 calc(var(--ui-font) + 12px)/1.5 var(--serif); margin-top:12px; }
+.lesson-art { position:absolute; right:3%; width:31%; top:50%; transform:translateY(-50%); max-height:94%; color:var(--text-body); pointer-events:none; }
+.lesson-hero p { margin-bottom:22px; }
+button.ink,button.ink:hover:not(:disabled) { background:var(--text-primary); color:var(--surface); padding:10px 18px; min-height:42px; }
+button.ink:hover:not(:disabled) { opacity:.86; }
+.lesson-line,.lesson-row,.lesson-buttons,.lesson-arrow,.sentence-pair { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+.lesson-line,.lesson-row { justify-content:space-between; margin:16px 0; }
+.lesson-row { padding:12px 0; border-bottom:1px solid var(--divider); }
+.lesson-row small { display:block; margin-top:5px; }
+.lesson-buttons { gap:6px; }
+.lesson-arrow { margin:22px 0; }
+.lesson-arrow span { padding:10px 14px; border:1px solid var(--border); border-radius:8px; }
+.sentence-pair { margin-top:14px; }
+.sentence-pair button { font:500 calc(var(--ui-font) + 4px)/1.75 var(--serif); text-align:left; white-space:normal; flex-wrap:wrap; }
+.sentence-pair button b { font:600 var(--fs-xs) var(--sans); background:var(--surface); color:var(--text-primary); padding:3px 7px; border-radius:4px; }
+.sentence-pair button[aria-pressed=true],.sentence-pair button[aria-pressed=true]:hover:not(:disabled) { background:var(--text-primary); color:var(--surface); box-shadow:none; }
+.learning .excerpt { font:500 calc(var(--ui-font) + 5px)/1.9 var(--serif); color:var(--text-primary); }
+button.quiz-answer { width:100%; text-align:left; justify-content:flex-start; margin:12px 0 0; padding:14px 16px; white-space:normal; }
+button.quiz-answer[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--text-primary); border-color:var(--text-primary); }
+.lesson-note,.lesson-stats { border-radius:10px; background:var(--surface-subtle); margin:18px 0; padding:18px; }
+.lesson-note details { margin-bottom:16px; }
+.lesson-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+.lesson-stats strong { display:block; font-size:calc(var(--ui-font) + 12px); }
+.teaching h3 { margin-top:24px; }
+.teaching .drill-person { display:flex; flex-direction:row; align-items:center; gap:10px; padding:12px 0; border-bottom:1px solid var(--divider); cursor:pointer; }
+.teaching .drill-person input { width:18px; height:18px; accent-color:var(--text-primary); }
+.teaching .lesson-evidence { padding:12px 0; border-bottom:1px solid var(--divider); }
+.rail-heading { display:block; padding:0 12px; font-size:var(--fs-xs); color:var(--text-tertiary); }
+section.teaching { display:block; padding:clamp(16px,3vw,32px); }
+.teaching > .lesson-line:first-child { margin-top:0; }
+.teaching .lesson-buttons label { display:flex; align-items:center; flex-direction:row; gap:8px; }
+.teaching .lesson-buttons select { max-width:min(230px,55vw); }
+.teaching .lesson-note[role=status] { padding:10px 14px; }
+.teaching .lesson-stats > div { padding-inline:8px; }
+.inbox-refresh { float:right; }
+.teaching-home .brand-word small { font-size:11px; letter-spacing:.15em; }
+@media (prefers-reduced-motion:no-preference) {
+  .lesson-box,.lesson-hero,.lesson-note { animation:lesson-appear 190ms ease-out; }
+  @keyframes lesson-appear { from { opacity:0; transform:translateY(4px); } }
+}
+@media(max-width:850px) {
+  .learning { display:block; }
+  .learning nav { padding:6px 10px; display:flex; flex-wrap:wrap; border:0; }
+  .learning nav small { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .learning nav button { width:auto; padding:8px; flex:1 1 auto; font-size:var(--fs-sm); gap:5px; }
+  .learning-body { margin:22px auto 40px; width:92%; }
+  .lesson-art { display:none; }
+  .teaching .lesson-buttons label { width:100%; white-space:nowrap; }
+  .teaching .lesson-buttons select { flex:1; min-width:0; }
+  .brand-hero .brand-word strong { font-size:clamp(17px,5.2vw,26px); letter-spacing:.02em; }
+  .lesson-hero,.lesson-box { padding:19px; }
+  .lesson-arrow { flex-direction:column; align-items:flex-start; }
+  .lesson-arrow svg { transform:rotate(90deg); margin-left:18px; }
+  .lesson-stats { grid-template-columns:repeat(2,1fr); padding:12px; font-size:var(--fs-sm); gap:10px; }
+  .lesson-stats strong { font-size:var(--fs-h2); }
+  .learning .shelves article { flex-wrap:wrap; }
+}
+@media(max-width:540px) {
+  .learning nav button svg { display:none; }
+  .learning nav button { padding:8px 4px; }
+  .teaching-home .identity { gap:6px; padding:10px 4%; }
+  .teaching-home .home-actions { gap:4px; width:100%; }
+  .teaching-home .home-user small { font-size:11px; line-height:1.4; }
+  .teaching-home .home-actions button.quiet { padding-inline:5px; }
+  .teaching-home .home-user { max-width:28%; overflow-wrap:anywhere; }
+  .teaching-home .home-user h1 { min-width:0; }
+  .teaching-home .home-user .avatar { display:none; }
+
+  .learning-body > h2,.lesson-detail h2 { font-size:calc(var(--ui-font) + 10px); }
+}

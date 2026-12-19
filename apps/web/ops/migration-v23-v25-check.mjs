@@ -19,7 +19,7 @@ import { migrate } from '../release.mjs'
 
 const quote = name => '"' + name.replaceAll('"', '""') + '"'
 const SPECIAL_TABLES = new Set(['flyway_schema_history', 'users', 'projects', 'project_members'])
-const V24_NEW_TABLES = ['invites', 'management_audit_events', 'notifications', 'project_creator_requests',
+const NEW_TABLES = ['drill_questions','drill_assignments','drill_answers','invites', 'management_audit_events', 'notifications', 'project_creator_requests',
   'registration_requests', 'special_access_requests', 'system_settings', 'user_import_plans']
 const KEY_TABLES = ['documents', 'document_versions', 'drafts', 'submissions', 'reviews', 'review_decisions',
   'final_results', 'historical_samples', 'archive_jobs', 'file_downloads', 'classes', 'enrollments',
@@ -133,7 +133,7 @@ async function boundaryCheck(jarPath) {
 
     // 阶段 2：当前最新 jar（只缺 V25）仅应用 V25。
     migrate(cfg)
-    assert.equal((await db.query(`SELECT version FROM runtime_schema`)).rows[0].version, '25')
+    assert.equal((await db.query(`SELECT version FROM runtime_schema`)).rows[0].version, '26')
     const audits = (await db.query(`
       SELECT actor_login, action, object_type, object_id, project_id, details
       FROM management_audit_events ORDER BY project_id`)).rows
@@ -256,16 +256,16 @@ await lab(async ({ db, secrets, port }) => {
   const fwAfter = (await db.query(`
     SELECT version, installed_on::text AS installed_on, execution_time, success
     FROM flyway_schema_history ORDER BY installed_rank`)).rows
-  assert.equal(fwAfter.at(-1).version, '25')
+  assert.equal(fwAfter.at(-1).version, '26')
   assert.equal(fwAfter.at(-1).success, true)
-  for (const v of ['24', '25']) assert.ok(fwAfter.some(r => r.version === v && r.success), '已应用 V' + v)
-  assert.equal((await db.query(`SELECT version FROM runtime_schema`)).rows[0].version, '25')
+  for (const v of ['24', '25', '26']) assert.ok(fwAfter.some(r => r.version === v && r.success), '已应用 V' + v)
+  assert.equal((await db.query(`SELECT version FROM runtime_schema`)).rows[0].version, '26')
   const tablesAfterAll = await tableNames(db)
   const tablesExcludingFlyway = tablesAfterAll.filter(t => t !== 'flyway_schema_history')
-  assert.equal(tablesExcludingFlyway.length, 48, 'V25 不新增表，仍为 48 张业务表')
-  assert.deepEqual(tablesAfterAll.filter(t => !tablesBeforeAll.includes(t)).sort(), V24_NEW_TABLES.slice().sort(), 'V24 新增表集合')
+  assert.equal(tablesExcludingFlyway.length, 51, 'V26 新增三张教学表')
+  assert.deepEqual(tablesAfterAll.filter(t => !tablesBeforeAll.includes(t)).sort(), NEW_TABLES.slice().sort(), 'V24 至 V26 新增表集合')
   assert.deepEqual(tablesBeforeAll.filter(t => !tablesAfterAll.includes(t)), [], '没有表被删除')
-  log('迁移后：已应用 V24、V25；runtime_schema=25；public 表（不含 flyway_schema_history）', tablesExcludingFlyway.length, '张')
+  log('迁移后：已应用 V24 至 V26；runtime_schema=26；public 表（不含 flyway_schema_history）', tablesExcludingFlyway.length, '张')
 
   // ---------- 4. 历史边界取证 + 业务表零改写 ----------
   const timing = (await db.query(`
@@ -291,8 +291,8 @@ await lab(async ({ db, secrets, port }) => {
     assert.equal(businessAfter[t].n, businessBefore[t].n, t + ' 行数不变')
     assert.equal(businessAfter[t].digest, businessBefore[t].digest, t + ' 整表内容哈希不变')
   }
-  assert.ok(tablesExcludingFlyway.length - businessTables.length - 3 === V24_NEW_TABLES.length)
-  log(`业务表对照：${businessTables.length} 张表行数与内容指纹迁移前后完全一致（合计 ${businessTotalBefore} 行）；V24 新增 ${V24_NEW_TABLES.length} 张空表，V25 未新增表`)
+  assert.ok(tablesExcludingFlyway.length - businessTables.length - 3 === NEW_TABLES.length)
+  log(`业务表对照：${businessTables.length} 张表行数与内容指纹迁移前后完全一致（合计 ${businessTotalBefore} 行）；V24 至 V26 新增 ${NEW_TABLES.length} 张表`)
 
   // ---------- 5. 成员关系、账号 ID 与角色权限不变 ----------
   const membersAfter = (await db.query(`
@@ -511,19 +511,19 @@ await lab(async ({ db, secrets, port }) => {
   migrate(cfg)
   const allAfterSecond = await snapshotAll(db)
   assert.deepEqual(allAfterSecond, allBeforeSecond, '第二次 migrate 后全库表/行/内容指纹不变')
-  assert.equal((await db.query(`SELECT version FROM runtime_schema`)).rows[0].version, '25')
-  assert.equal((await db.query(`SELECT count(*)::int AS n FROM flyway_schema_history`)).rows[0].n, 25)
-  log(`重复 migrate：全库 ${Object.keys(allBeforeSecond).length} 张表行数与内容指纹不变，flyway 历史仍 25 条`)
+  assert.equal((await db.query(`SELECT version FROM runtime_schema`)).rows[0].version, '26')
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM flyway_schema_history`)).rows[0].n, 26)
+  log(`重复 migrate：全库 ${Object.keys(allBeforeSecond).length} 张表行数与内容指纹不变，flyway 历史仍 26 条`)
 
   // ---------- 10. PASS 摘要 ----------
-  log('\n================ V23 → V25 迁移兼容性对照：PASS ================')
+  log('\n================ V23 → V26 迁移兼容性对照：PASS ================')
   log(`业务表 ${businessTables.length} 张 / ${businessTotalBefore} 行：行数与整表内容指纹迁移前后零差异`)
   log(`账号 ${usersAfter.length} 个：id/login/enabled/auth_version/password_hash 摘要不变；system_role=USER；can_create_projects=false`)
   log(`成员关系 ${membersAfter.length} 条：完全不变`)
   log(`项目 ${legacyCount} 个历史项目：owner RESOLVED ${resolved} / UNRESOLVED ${unresolved}，审计 ${audits.length} 条（actor_login=system, actor_id=NULL）`)
   log(`历史 active=false 1 个 → active=true,status=ARCHIVED；DELETED 保持 active=false；CHECK rejected twice / allowed pair verified`)
   log(`旧 INSERT 路径（annotation_app，无 code）成功生成 ${generatedCode}；显式 code 不变；冲突回退成功；新增项目 ${newProjectIds.length} 个均 code 唯一合法`)
-  log(`重复 migrate 无变更；V25 未新增表（48 张，不含 flyway_schema_history）`)
+  log(`重复 migrate 无变更；V26 新增教学表（51 张，不含 flyway_schema_history）`)
   log('==================================================================')
 }).then(async () => {
   const jar = process.env.LAS_V24_ONLY_JAR || join(resolve(import.meta.dirname, '../../..'), '.local/v24-only-api.jar')

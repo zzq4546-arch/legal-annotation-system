@@ -74,8 +74,8 @@ export function SegmentEditor({ heading = '文书原文', source, segments, edit
       : <div className="columns">
           <section>
             <div className="line">
-              <div><h2>{heading}</h2><small>正文只读，可拖选文字添加区间。</small></div>
-              <button className="quiet" onClick={() => setPreview({ onlyPeriod: false, excluded: new Set() })}>初切建议</button>
+              <div><h2>{heading}</h2><small>拖选文字添加区间，或先预览建议的切分位置。</small></div>
+              <button className="quiet" onClick={() => setPreview({ onlyPeriod: false, excluded: new Set() })} aria-label="初切建议" title="预览建议的切分位置，确认后才会应用">初切建议</button>
             </div>
             <SegmentText source={source} segments={segments} active={focus.id} select={pick}
               locate={id => locate(id, 'entry')} />
