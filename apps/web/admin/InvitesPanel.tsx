@@ -14,18 +14,18 @@ function CreatedInvite({ invite, close }: { invite: Invitation; close: () => voi
       await navigator.clipboard.writeText(value)
       setFeedback(label + '已复制')
     } catch {
-      setFeedback('请手动复制上方链接，收件人也可直接粘贴完整链接。')
+      setFeedback('请手动复制上方链接并发给受邀人。')
     }
   }
   return <div className="invite-created">
     <strong>邀请已生成（链接只显示一次）</strong>
     <code>{url}</code>
     <div className="actions">
-      <button type="button" className="quiet" onClick={() => copy(url, '链接')}>复制链接</button>
+      <button type="button" onClick={() => copy(url, '链接')}>复制邀请链接</button>
       <button type="button" className="quiet" onClick={() => copy(invite.token, '邀请码')}>复制邀请码</button>
       <button type="button" className="quiet" onClick={close}>关闭</button>
     </div>
-    <small role="status">{feedback || '请在登录页或个人工作空间选择“使用邀请码”。'}</small>
+    <small role="status">{feedback || '把链接发给受邀人。对方打开后可登录或注册并加入项目。'}</small>
   </div>
 }
 

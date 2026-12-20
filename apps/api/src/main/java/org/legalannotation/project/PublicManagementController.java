@@ -107,7 +107,11 @@ class PublicManagementController {
 
     @PostMapping("/invites/{token}/accept")
     @Transactional
-    Map<String,Object> accept(@PathVariable String token, @AuthenticationPrincipal Accounts.Identity actor) {
+    Map<String,Object> accept(@PathVariable String token, @AuthenticationPrincipal Accounts.Identity actor,
+                             @RequestBody(required=false) JsonNode body) {
+        if (body != null && body.has("expected_user_id") && !actor.id().equals(Inputs.id(body.get("expected_user_id")))) {
+            throw new ProjectError(409,"INVITE_ACCOUNT_CHANGED","当前登录账号已切换，请刷新邀请页面后重试。");
+        }
         var inv = lockValidInvite(token);
         boolean already = db.sql("SELECT EXISTS(SELECT FROM project_members WHERE project_id=? AND user_id=? AND active)")
                 .param(inv.get("project_id")).param(actor.id()).query(Boolean.class).single();
