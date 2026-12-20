@@ -1,12 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, useAction, useCreation, useList } from './projectApi'
 import { ClassFeedback } from './PracticeHistory'
+import { ClassLearning, topicNames, type Followup } from './ClassLearning'
 import { CreationStatus, ErrorNotice, ListNotice } from './Feedback'
 import { ExampleInfo, Reading, type Example, type Material } from './Practice'
 
 type Room = { class_id: string; name: string }
 type Source = { result_id: string; title: string; version_no: number; signed_at: string }
 type Batch = { batch_id: string; example_ids: string[] }
+type Personal = { document_id: string; title: string; revision: number }
+type Roster = { revision: string; students: string[] }
 
 export function PublishExamples({ project }: { project: string }) {
   const rooms = useList<Room>(project, '/classes')
@@ -31,35 +34,55 @@ function localTime(days: number) {
 
 function Publication({ project, room }: { project: string; room: Room }) {
   const sources = useList<Source>(project, '/example-sources')
+  const personal = useList<Personal>(null, '/personal/documents')
   const history = useList<Example>(project, '/classes/' + room.class_id + '/examples')
   const [notice, notify] = useState('')
+  const [followup, setFollowup] = useState<Followup>()
+  const [roster, setRoster] = useState<Roster>()
+  const rosterAction = useAction()
+  function refreshRoster() {
+    return rosterAction.run(async () => setRoster(await api<Roster>(project, '/classes/' + room.class_id + '/members')))
+  }
+  useEffect(() => { void refreshRoster() }, [project, room.class_id])
   const create = useCreation<Batch>(project, '/examples', batch => {
     notify('已向「' + room.name + '」发布 ' + batch.example_ids.length + ' 份练习。')
     history.refresh()
+    setFollowup(undefined)
+  }, code => {
+    if (code === 'ROSTER_CHANGED') { setFollowup(undefined); void refreshRoster() }
   })
 
-  function publish(form: HTMLFormElement) {
+  function publish(form: HTMLFormElement, confirmedRoster: Roster) {
     const data = new FormData(form)
     const results = data.getAll('result')
-    if (!results.length || results.length > 10) return notify('请勾选 1 至 10 份定稿。')
-    if (!window.confirm('将 ' + results.length + ' 份说理正文及指南发布至「' + room.name + '」？发布后快照不可改写。')) return
+    const topics = followup ? [followup.topic] : data.getAll('topic')
+    const recipients = data.getAll('recipient')
+    const authored = data.getAll('personal').map(value => personal.items.find(
+      item => item.document_id === value)).filter(item => item !== undefined)
+    const materialCount = results.length + authored.length
+    const error = publicationError(materialCount, topics, recipients)
+    if (error) return notify(error)
+    if (!window.confirm('向「' + room.name + '」选中的 ' + recipients.length + ' 人发布 ' + materialCount + ' 份练习？')) return
     notify('')
     void create.send({
-      class_id: room.class_id, title: data.get('title'), result_ids: results,
-      retry_limit: data.get('retry') ? Number(data.get('retry')) : null,
-      opens_at: new Date(String(data.get('open'))).toISOString(),
-      closes_at: new Date(String(data.get('close'))).toISOString(), release_policy: data.get('policy'),
+      ...publicationFields(data), topics, recipients, result_ids: results, class_id: room.class_id,
+      ...scheduleRoster(confirmedRoster, followup),
+      personal_sources: authored.map(({ document_id, revision }) => ({ document_id, revision })),
     })
   }
 
   return <div className="columns">
-    <section>
-      <h2>制作教学样例</h2>
-      <small>从已签发定稿中选 1–10 份。请预览并核对正文和指南适合公开给本班。多份按列表顺序编号。</small>
-      <form onSubmit={event => { event.preventDefault(); publish(event.currentTarget) }}>
-        <fieldset disabled={create.pending}>
+    <section id="practice-publication">
+      <PublicationHeading followup={followup}/>
+      <small>从已签发定稿或自己保存的标注文书中选 1–10 份，发布时将复制选中的版本。</small>
+      <ErrorNotice error={rosterAction.error}/>
+      <form onSubmit={event => { event.preventDefault(); if (roster) publish(event.currentTarget, roster) }}>
+        <fieldset disabled={create.pending || create.busy}>
           <ListNotice list={sources} empty="暂无已签发定稿。" hint="主裁签发定稿后，可选择它作为练习样例。" />
           {sources.items.map(item => <SourceChoice key={item.result_id} item={item} project={project} />)}
+          <PersonalSources documents={personal.items}/>
+          <label className="check"><input name="short" type="checkbox"/>支持方向短练（固定给定命题）</label>
+          <RecipientFields roster={roster} followup={followup} cancel={() => setFollowup(undefined)}/>
           <label>练习名称<input name="title" maxLength={100} required /></label>
           <label>开放时间<input name="open" type="datetime-local" required defaultValue={localTime(0)} /></label>
           <label>截止时间<input name="close" type="datetime-local" required defaultValue={localTime(7)} /></label>
@@ -70,7 +93,7 @@ function Publication({ project, room }: { project: string; room: Room }) {
           <label>允许重试次数<input name="retry" type="number" min={0} max={2147483646} step={1}
             placeholder="留空不限，0 表示只做一次" /></label>
           <small>重试从原文重新开始，不含首次作答。时间按本机时区填写，截止后不能再作答。</small>
-          <button>确认发布练习</button>
+          <PublishButton roster={roster}/>
         </fieldset>
       </form>
       <CreationStatus action={create} label="发布" />
@@ -84,9 +107,75 @@ function Publication({ project, room }: { project: string; room: Room }) {
       {history.items.map(item => <article key={item.example_id}>
         <ExampleInfo item={item} />
         <ClassFeedback project={project} item={item} />
+        <ClassLearning project={project} id={item.example_id} title={item.title} begin={value => {
+          setFollowup(value)
+          document.getElementById('practice-publication')?.scrollIntoView({ block: 'start' })
+        }}/>
       </article>)}
     </section>
   </div>
+}
+
+function PublicationHeading({ followup }: { followup?: Followup }) {
+  return <h2>{followup ? '发布定向补练' : '制作教学样例'}</h2>
+}
+
+function PublishButton({ roster }: { roster?: Roster }) {
+  return <button disabled={!roster?.students.length}>确认发布练习</button>
+}
+
+function scheduleRoster(roster: Roster, followup?: Followup) {
+  return { followup_of: followup?.id, roster_revision: followup?.roster ?? roster.revision }
+}
+
+function publicationError(count: number, topics: unknown[], recipients: FormDataEntryValue[]) {
+  if (count < 1 || count > 10) return '请勾选 1 至 10 份教学材料。'
+  if (!topics.length) return '请至少选择一个考点。'
+  if (!recipients.length) return '请至少选择一位接收人。'
+  return ''
+}
+
+function publicationFields(data: FormData) {
+  return {
+    short_practice: data.has('short'), title: data.get('title'), retry_limit: data.get('retry') ? Number(data.get('retry')) : null,
+    opens_at: new Date(String(data.get('open'))).toISOString(),
+    closes_at: new Date(String(data.get('close'))).toISOString(), release_policy: data.get('policy'),
+  }
+}
+
+function RecipientFields({ roster, followup, cancel }: { roster?: Roster; followup?: Followup; cancel: () => void }) {
+  if (followup) return <>
+    <p>原题 {followup.title} · {topicNames[followup.topic]}</p>
+    <StudentChoices key={followup.id + followup.topic} students={followup.students}/>
+    <button className="quiet" type="button" onClick={cancel}>取消补练</button>
+  </>
+  return <>
+    <fieldset>
+      <legend>考查知识点</legend>
+      {Object.entries(topicNames).map(([key,label]) => <label className="check" key={key}>
+        <input type="checkbox" name="topic" value={key} defaultChecked/>{label}</label>)}
+    </fieldset>
+    <StudentChoices key={roster?.revision} students={roster?.students ?? []}/>
+  </>
+}
+
+function StudentChoices({ students }: { students: string[] }) {
+  if (!students.length) return <p>班级目前没有可选接收人。</p>
+  return <fieldset>
+    <legend>接收学生</legend>
+    {students.map(login => <label className="check" key={login}>
+      <input type="checkbox" name="recipient" value={login} defaultChecked/>{login}</label>)}
+  </fieldset>
+}
+
+function PersonalSources({ documents }: { documents: Personal[] }) {
+  if (!documents.length) return null
+  return <fieldset>
+    <legend>我保存的标注文书</legend>
+    {documents.map(doc => <label className="check" key={doc.document_id}>
+      <input type="checkbox" name="personal" value={doc.document_id}/>{doc.title} · 第 {doc.revision} 版
+    </label>)}
+  </fieldset>
 }
 
 function SourceChoice({ item, project }: { item: Source; project: string }) {

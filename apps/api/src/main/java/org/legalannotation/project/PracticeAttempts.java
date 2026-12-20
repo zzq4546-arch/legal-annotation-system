@@ -31,9 +31,17 @@ class PracticeAttempts {
         }
     }
 
-    record Source(UUID example, String text, Integer retryLimit, boolean open) {
+    record Source(UUID example, String text, Integer retryLimit, boolean open, JsonNode starter) {
         void requireOpen() {
             if (!open) throw ProjectError.missing();
+        }
+
+        void checkGivenPropositions(PracticeEdit edit) {
+            if (starter==null) return;
+            if (!text.equals(edit.text()) || !starter.get("spans").equals(edit.graph().get("spans")) ||
+                    !starter.get("units").equals(edit.graph().get("units"))) {
+                throw ProjectError.invalid("短练的正文、给定命题和单元不能修改。");
+            }
         }
     }
 
@@ -64,11 +72,12 @@ class PracticeAttempts {
                 .param(user.id()).param(example).query(UUID.class).optional().orElseThrow(ProjectError::missing);
         access.lock(project);
         return db.sql("""
-                SELECT x.body,e.retry_limit,x.availability='OPEN'
+                SELECT x.body,e.retry_limit,x.availability='OPEN',e.starter_graph
                 FROM student_examples x JOIN examples e ON e.id=x.id
                 WHERE x.student_id=? AND x.id=?
                 """).param(user.id()).param(example).query((r,i) ->
-                        new Source(example,r.getString(1),r.getObject(2,Integer.class),r.getBoolean(3)))
+                        new Source(example,r.getString(1),r.getObject(2,Integer.class),r.getBoolean(3),
+                                r.getString(4)==null ? null : json.readTree(r.getString(4))))
                 .optional().orElseThrow(ProjectError::missing);
     }
 
@@ -110,14 +119,14 @@ class PracticeAttempts {
     }
 
     private Started create(Identity user, Source source, int number) {
-        var graph = Map.of("schema_version","2.0","offset_unit","utf16","document_version_id",source.example(),
+        var emptyGraph = Map.of("schema_version","2.0","offset_unit","utf16","document_version_id",source.example(),
                 "guide_version_id",source.example(),"spans",List.of(),"relations",List.of(),"units",List.of());
         var mapping = PracticeMapping.derive(source.text(),source.text());
         var id = db.sql("""
                 INSERT INTO practice_attempts(example_id,student_id,body,mapping,manual_only,graph,attempt_no)
                 SELECT id,student_id,body,?::jsonb,false,?::jsonb,? FROM student_examples
                 WHERE id=? AND student_id=? AND availability='OPEN' RETURNING id
-                """).param(json.writeValueAsString(mapping.ranges())).param(json.writeValueAsString(graph)).param(number)
+                """).param(json.writeValueAsString(mapping.ranges())).param(source.starter()==null ? json.writeValueAsString(emptyGraph) : source.starter().toString()).param(number)
                 .param(source.example()).param(user.id()).query(UUID.class).optional().orElseThrow(ProjectError::missing);
         return new Started(id,true);
     }
@@ -142,7 +151,15 @@ class PracticeAttempts {
 
     Attempt submit(Identity user, Attempt saved, Source source) {
         source.requireOpen();
-        new PracticeEdit(saved.text(),saved.graph(),saved.layout()).requireComplete(source.example());
+        var edit = new PracticeEdit(saved.text(),saved.graph(),saved.layout());
+        edit.requireComplete(source.example());
+        source.checkGivenPropositions(edit);
+        if (source.starter()!=null) {
+            var relations = saved.graph().get("relations");
+            if (relations.size()!=1 || !"S".equals(relations.get(0).get("type").asString())) {
+                throw ProjectError.invalid("请在两个给定命题之间选择一条支持关系。");
+            }
+        }
         return db.sql("""
                 UPDATE practice_attempts a SET revision=revision+1,submitted_at=statement_timestamp()
                 WHERE id=? AND student_id=? AND revision=? AND submitted_at IS NULL AND EXISTS (

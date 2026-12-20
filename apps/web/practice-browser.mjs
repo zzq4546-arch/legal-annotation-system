@@ -6,6 +6,11 @@ const click = (page, name) => page.getByRole('button', { name, exact: true }).cl
 const see = (page, text) => page.getByText(text, { exact: true }).first().waitFor()
 const copy = '甲🙂。乙。'
 
+export function localDate(ms) {
+  const value = new Date(Date.now() + ms)
+  return new Date(value.getTime() - value.getTimezoneOffset()*60000).toISOString().slice(0,16)
+}
+
 export async function request(page, path, status, method = 'GET', data, tag, key) {
   const headers = {}
   if (method !== 'GET') headers['X-CSRF-Token'] = (await (await page.request.get(root+'/auth/csrf')).json()).token
@@ -77,7 +82,7 @@ async function validation(page, id, tag, data) {
   assert.equal((await load(page,id)).tag,tag)
 }
 
-async function enroll(teacher, room, login, enrolled) {
+export async function enroll(teacher, room, login, enrolled) {
   const path = '/classes/'+room.class_id+'/members'
   const {revision} = await teacher.get(path)
   await teacher.write(path,{login,enrolled,revision},200,undefined,'PUT')
@@ -87,7 +92,6 @@ export async function checkAttempts({ students, outsider, teacher, room, batch, 
   const [page, device] = students
   const [example, other] = batch.example_ids
   await begin(page,closed,404)
-  await begin(outsider,example,404)
   const pair = await Promise.all([page,device].map(p=>begin(p,example,[200,201])))
   assert.deepEqual(pair.map(x=>x.status).sort(),[200,201])
   assert.deepEqual(pair[0].body,pair[1].body)
@@ -106,7 +110,6 @@ export async function checkAttempts({ students, outsider, teacher, room, batch, 
   await validation(device,id,current.tag,data)
   const second = (await begin(page,other,201)).body.attempt_id
   await write(page,second,current.tag,data,412)
-  await enroll(teacher,room,'annotator_b',true)
   const peer = (await begin(outsider,example,201)).body.attempt_id
   assert.notEqual(peer,id)
   const pristine = (await load(outsider,peer)).body

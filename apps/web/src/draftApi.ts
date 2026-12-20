@@ -10,8 +10,22 @@ export function draftPath(assignment: string, progress: string) {
 async function snapshot(response: Response, path: string): Promise<Draft> {
   const etag = response.headers.get('ETag')
   const data = await response.json()
-  const { graph, layout, revision, progress_id } = data
   if (path.startsWith('/attempts/')) return editableAttempt(data, path, etag)
+  if (path.startsWith('/personal/documents/')) return personalSnapshot(data, path, etag)
+  return researchSnapshot(data, path, etag)
+}
+
+function personalSnapshot(data: Draft & { document_id: string }, path: string, etag: string | null): Draft {
+  const { document_id, text, graph, layout, revision } = data
+  if (path !== '/personal/documents/' + document_id || etag !== '"draft-' + document_id + '-r' + revision + '"' ||
+      typeof text !== 'string' || !validSnapshot(revision, graph)) {
+    throw new ApiError('无法核对个人标注版本，请重新读取。', 'INVALID_DRAFT_VERSION', 502)
+  }
+  return { graph, layout, text, revision, etag }
+}
+
+function researchSnapshot(data: Draft & { progress_id: string }, path: string, etag: string | null): Draft {
+  const { graph, layout, revision, progress_id } = data
   // 即使连接中断后再读，也只能接受本次尝试的完整强标签。
   const expected = '"draft-' + progress_id + '-r' + revision + '"'
   if (!path.endsWith('/progress/' + progress_id + '/draft') || etag !== expected || !validSnapshot(revision, graph)) {

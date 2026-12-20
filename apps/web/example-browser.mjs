@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { checkFeedback } from './feedback-browser.mjs'
-import { checkAttempts } from './practice-browser.mjs'
+import { begin, checkAttempts, enroll, localDate } from './practice-browser.mjs'
 import { client } from './workflow-api.mjs'
 
 const click = (page, name) => page.getByRole('button', { name, exact: true }).first().click()
@@ -35,11 +35,6 @@ async function publishInBrowser(page, room, results) {
   await page.getByText('已向「秋季一班」发布 2 份练习。').waitFor()
   await page.getByText('说理练习 · 1', {exact:true}).waitFor()
   return { text, batch: await sent.promise }
-}
-
-function localDate(ms) {
-  const value = new Date(Date.now() + ms)
-  return new Date(value.getTime() - value.getTimezoneOffset()*60000).toISOString().slice(0,16)
 }
 
 async function checkWindow(teacher, room, results, student, db) {
@@ -79,12 +74,19 @@ export async function checkExamples(context) {
   assert.equal(results.length,2)
   const [student,device] = students
   const closed = await checkWindow(teacher,room,results,student,db)
+  await enroll(teacher,room,'annotator_b',true)
   const { text,batch } = await publishInBrowser(page,room,results)
   const path = '/classes/'+room.class_id+'/examples'
   const detail = '/examples/'+batch.example_ids[0]
   const outsider = await signIn('annotator_b')
-  await read(outsider,detail,404)
-  assert.deepEqual((await read(outsider,path)).items,[])
+  const lateStudent = await signIn('reviewer')
+  await read(lateStudent,detail,404)
+  assert.deepEqual((await read(lateStudent,path)).items,[])
+  await enroll(teacher,room,'reviewer',true)
+  await read(lateStudent,detail,404)
+  assert.ok(!(await read(lateStudent,path)).items.some(item=>batch.example_ids.includes(item.example_id)))
+  await begin(lateStudent,batch.example_ids[0],404)
+  await enroll(teacher,room,'reviewer',false)
   const data = await read(student,detail)
   assert.deepEqual(Object.keys(data).sort(),['guide_content','guide_version','text'])
   assert.equal(data.text,text)
@@ -97,14 +99,21 @@ export async function checkExamples(context) {
   await student.getByText('说理练习 · 1',{exact:true}).waitFor()
   const list = (await read(device,path)).items
   assert.equal(list.length,6)
-  for (const item of list) assert.deepEqual(Object.keys(item).sort(),
-    ['availability','closes_at','example_id','opens_at','release_policy','retry_limit','title'])
+  for (const item of list) {
+    assert.deepEqual(Object.keys(item).sort(),
+      ['availability','closes_at','example_id','opens_at','release_policy','retry_limit','short_practice','title'])
+    assert.equal(item.short_practice,false)
+  }
   const end = list.find(item=>item.example_id===closed).closes_at
   await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(end)-Date.now()+50)))
   await read(student,'/examples/'+closed,404)
   await click(student.locator('.row').filter({hasText:'说理练习 · 1'}),'打开练习')
   assert.equal(await student.getByLabel('练习正文').textContent(),text)
   await checkAttempts({ ...context, teacher, outsider, batch, closed, text })
+  // 退班后再入班会推进名单版本，下次发布前重新读取当前名单。
+  await page.reload()
+  await click(page,'发布样例')
+  await page.getByLabel('发布班级').selectOption(room.class_id)
   const submitted = await checkFeedback({ ...context, teacher, page, batch, outsider })
   await admin.write('/members',{login:'annotator_a',previous:['ANNOTATE','TEACH','PUBLISH_EXAMPLES'],
     capabilities:['ANNOTATE','TEACH']},200,undefined,'PUT')

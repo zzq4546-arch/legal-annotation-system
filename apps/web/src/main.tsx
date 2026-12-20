@@ -20,6 +20,7 @@ import './motion.css'
 import '../admin/admin.css'
 import { Workspace } from './Workspace'
 import { Practice } from './Practice'
+import { PersonalAnnotations } from './PersonalAnnotations'
 import { Brand, Icon } from './Studio'
 import { EmptyState } from './Feedback'
 import { PreferencesProvider } from './PreferencesProvider'
@@ -244,6 +245,7 @@ function HomeOverview({ user }: { user: User }) {
 
 function Home({ user, busy, notice, onLogout, onOpen, onSettings, onOpenAdmin, onCreateProject }: HomeProps) {
   const [selected, select] = useState('')
+  if (selected === 'personal') return <PersonalAnnotations back={() => select('')} />
   const room = user.classes.find(item => item.class_id === selected)
   if (room) return <Practice room={room} user={user} notice={notice} back={() => select('')} logout={onLogout} onSettings={onSettings}/>
   return (
@@ -254,6 +256,10 @@ function Home({ user, busy, notice, onLogout, onOpen, onSettings, onOpenAdmin, o
         </header>
       {notice && <div role="alert">{notice}</div>}
       <HomeOverview user={user} />
+      <section>
+        <h2>我的标注</h2>
+        <button onClick={() => select('personal')}>新建标注或打开个人文书</button>
+      </section>
       <HomeExtras user={user} onCreateProject={onCreateProject} />
       <Rooms user={user} busy={busy} onOpen={onOpen} onClass={select} />
       <Health />
