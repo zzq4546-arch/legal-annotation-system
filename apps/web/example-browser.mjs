@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { checkFeedback } from './feedback-browser.mjs'
-import { checkAttempts } from './practice-browser.mjs'
+import { begin, checkAttempts, enroll } from './practice-browser.mjs'
 import { client } from './workflow-api.mjs'
 
 const click = (page, name) => page.getByRole('button', { name, exact: true }).first().click()
@@ -79,12 +79,19 @@ export async function checkExamples(context) {
   assert.equal(results.length,2)
   const [student,device] = students
   const closed = await checkWindow(teacher,room,results,student,db)
+  await enroll(teacher,room,'annotator_b',true)
   const { text,batch } = await publishInBrowser(page,room,results)
   const path = '/classes/'+room.class_id+'/examples'
   const detail = '/examples/'+batch.example_ids[0]
   const outsider = await signIn('annotator_b')
-  await read(outsider,detail,404)
-  assert.deepEqual((await read(outsider,path)).items,[])
+  const lateStudent = await signIn('reviewer')
+  await read(lateStudent,detail,404)
+  assert.deepEqual((await read(lateStudent,path)).items,[])
+  await enroll(teacher,room,'reviewer',true)
+  await read(lateStudent,detail,404)
+  assert.ok(!(await read(lateStudent,path)).items.some(item=>batch.example_ids.includes(item.example_id)))
+  await begin(lateStudent,batch.example_ids[0],404)
+  await enroll(teacher,room,'reviewer',false)
   const data = await read(student,detail)
   assert.deepEqual(Object.keys(data).sort(),['guide_content','guide_version','text'])
   assert.equal(data.text,text)
@@ -108,6 +115,10 @@ export async function checkExamples(context) {
   await click(student.locator('.row').filter({hasText:'说理练习 · 1'}),'打开练习')
   assert.equal(await student.getByLabel('练习正文').textContent(),text)
   await checkAttempts({ ...context, teacher, outsider, batch, closed, text })
+  // 退班后再入班会推进名单版本，下次发布前重新读取当前名单。
+  await page.reload()
+  await click(page,'发布样例')
+  await page.getByLabel('发布班级').selectOption(room.class_id)
   const submitted = await checkFeedback({ ...context, teacher, page, batch, outsider })
   await admin.write('/members',{login:'annotator_a',previous:['ANNOTATE','TEACH','PUBLISH_EXAMPLES'],
     capabilities:['ANNOTATE','TEACH']},200,undefined,'PUT')
