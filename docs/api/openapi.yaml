@@ -24,6 +24,7 @@ tags:
   -
     name: "成果"
   - name: "教学"
+  - name: "个人标注"
 paths:
   "/health/live":
     servers: [{url: "/"}]
@@ -362,6 +363,171 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+  "/personal/documents":
+    get:
+      operationId: listPersonalDocuments
+      tags: ["个人标注"]
+      summary: 查询当前账号的个人文书
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: 当前账号的个人文书列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/PersonalDocument"}}
+                  next_cursor: {type: [string, "null"]}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+    post:
+      operationId: createPersonalDocument
+      tags: ["个人标注"]
+      summary: 按客户端文书编号保存临时稿，重复提交同一首版可确认原存档
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [document_id, title, content]
+              properties:
+                document_id: {$ref: "#/components/schemas/Uuid"}
+                title: {type: string, minLength: 1, maxLength: 100}
+                content: {$ref: "#/components/schemas/PracticeEdit"}
+      responses:
+        "201": {$ref: "#/components/responses/PersonalDocument"}
+        "200": {$ref: "#/components/responses/PersonalDocument"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+  "/personal/documents/extract":
+    post:
+      operationId: extractPersonalDocument
+      tags: ["个人标注"]
+      summary: 从 TXT、PDF 或 DOCX 提取正文供本人校对
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        "200":
+          description: 提取的正文
+          content:
+            application/json:
+              schema: {type: object, required: [text], properties: {text: {type: string}}}
+  "/personal/documents/{documentId}":
+    parameters:
+      - {in: path, name: documentId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: readPersonalDocument
+      tags: ["个人标注"]
+      summary: 读取个人文书最新快照
+      responses:
+        "200": {$ref: "#/components/responses/PersonalSnapshot"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      operationId: savePersonalDocument
+      tags: ["个人标注"]
+      summary: 使用 If-Match 保存新版本
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/DraftMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PracticeEdit"}
+      responses:
+        "200": {$ref: "#/components/responses/PersonalSnapshot"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "412": {description: 版本已更新，请重新读取并核对。}
+        "422": {$ref: "#/components/responses/InvalidBusinessData"}
+        "428": {$ref: "#/components/responses/PreconditionRequired"}
+  "/personal/documents/{documentId}/versions/{revision}":
+    parameters:
+      - {in: path, name: documentId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+      - {in: path, name: revision, required: true, schema: {type: integer, minimum: 1}}
+    get:
+      operationId: readPersonalDocumentVersion
+      tags: ["个人标注"]
+      summary: 读取本人文书的历史快照
+      responses:
+        "200":
+          description: 历史版本
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalSnapshot"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/personal/documents/{documentId}/versions/{revision}/export.xlsx":
+    parameters:
+      - {in: path, name: documentId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+      - {in: path, name: revision, required: true, schema: {type: integer, minimum: 1}}
+    get:
+      operationId: exportPersonalWorkbook
+      tags: ["个人标注"]
+      summary: 将本人保存的版本导出为带关系矩阵的 Excel
+      responses:
+        "200":
+          description: Excel 工作簿
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/examples/{exampleId}/learning":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: exampleId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    get:
+      operationId: readLearningProgress
+      tags: ["教学"]
+      summary: 任课教师查看分派、首次交卷和最近重试的考点评价
+      responses:
+        "200":
+          description: 按学生列出的学情和当前名单版本
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LearningProgress"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  "/projects/{projectId}/practice-submissions/{attemptId}/topic-reviews":
+    parameters:
+      - {$ref: "#/components/parameters/ProjectId"}
+      - {in: path, name: attemptId, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+    post:
+      operationId: reviewPracticeTopic
+      tags: ["教学"]
+      summary: 任课教师附理由更正答卷的一个考点评价
+      parameters:
+        - {$ref: "#/components/parameters/Csrf"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [topic, outcome, reason]
+              properties:
+                topic: {$ref: "#/components/schemas/LearningTopic"}
+                outcome: {type: string, enum: [CORRECT, INCORRECT]}
+                reason: {type: string, minLength: 1, maxLength: 2000}
+      responses:
+        "204": {description: 已保存或确认原复核评价。}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/WorkflowConflict"}
   "/projects/{projectId}/examples":
     parameters:
       - {$ref: "#/components/parameters/ProjectId"}
@@ -3150,6 +3316,50 @@ components:
     ReleasePolicy:
       type: string
       enum: [AFTER_SUBMISSION, AFTER_CLOSE]
+    PersonalDocument:
+      type: object
+      required: [document_id, title, revision]
+      properties:
+        document_id: {$ref: "#/components/schemas/Uuid"}
+        title: {type: string}
+        revision: {type: integer, minimum: 1}
+    PersonalSnapshot:
+      type: object
+      required: [document_id, revision, text, graph, layout]
+      properties:
+        document_id: {$ref: "#/components/schemas/Uuid"}
+        revision: {type: integer, minimum: 1}
+        text: {type: string}
+        graph: {$ref: "../contracts/annotation-graph.schema.json"}
+        layout: {type: object}
+    LearningTopic:
+      type: string
+      enum: [SEGMENT, LABEL, DIRECTION]
+    TopicOutcomes:
+      type: object
+      additionalProperties: {type: string, enum: [CORRECT, INCORRECT, REVIEW]}
+    LearningProgress:
+      type: object
+      required: [example_id, followup_of, roster_revision, frozen_roster, topics, learners]
+      properties:
+        example_id: {$ref: "#/components/schemas/Uuid"}
+        followup_of: {anyOf: [{$ref: "#/components/schemas/Uuid"}, {type: "null"}]}
+        roster_revision: {$ref: "#/components/schemas/Uuid"}
+        frozen_roster: {type: boolean}
+        topics: {type: array, items: {$ref: "#/components/schemas/LearningTopic"}}
+        learners:
+          type: array
+          items:
+            type: object
+            required: [student_id, login, eligible, first, latest, first_outcomes, latest_outcomes]
+            properties:
+              student_id: {$ref: "#/components/schemas/Uuid"}
+              login: {type: string}
+              eligible: {type: boolean}
+              first: {anyOf: [{$ref: "#/components/schemas/PracticeEntry"}, {type: "null"}]}
+              latest: {anyOf: [{$ref: "#/components/schemas/PracticeEntry"}, {type: "null"}]}
+              first_outcomes: {$ref: "#/components/schemas/TopicOutcomes"}
+              latest_outcomes: {$ref: "#/components/schemas/TopicOutcomes"}
     ExamplePublication:
       type: object
       additionalProperties: false
@@ -3157,7 +3367,23 @@ components:
       properties:
         class_id: {$ref: "#/components/schemas/Uuid"}
         title: {type: string, minLength: 1, maxLength: 100}
-        result_ids: {type: array, minItems: 1, maxItems: 10, uniqueItems: true, items: {$ref: "#/components/schemas/Uuid"}}
+        result_ids: {type: array, maxItems: 10, uniqueItems: true, items: {$ref: "#/components/schemas/Uuid"}}
+        personal_sources:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [document_id, revision]
+            properties:
+              document_id: {$ref: "#/components/schemas/Uuid"}
+              revision: {type: integer, minimum: 1}
+        topics: {type: array, minItems: 1, maxItems: 3, uniqueItems: true, items: {$ref: "#/components/schemas/LearningTopic"}}
+        recipients: {type: array, minItems: 1, uniqueItems: true, items: {type: string}}
+        roster_revision: {$ref: "#/components/schemas/Uuid"}
+        followup_of: {$ref: "#/components/schemas/Uuid"}
+        short_practice: {type: boolean}
         opens_at: {type: string, format: date-time}
         closes_at: {type: string, format: date-time}
         release_policy: {$ref: "#/components/schemas/ReleasePolicy"}
@@ -3180,7 +3406,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [example_id, title, opens_at, closes_at, release_policy, retry_limit, availability]
+            required: [example_id, title, opens_at, closes_at, release_policy, retry_limit, availability, short_practice]
             properties:
               example_id: {$ref: "#/components/schemas/Uuid"}
               title: {type: string}
@@ -3189,6 +3415,7 @@ components:
               retry_limit: {$ref: "#/components/schemas/RetryLimit"}
               release_policy: {$ref: "#/components/schemas/ReleasePolicy"}
               availability: {type: string, enum: [UPCOMING, OPEN, CLOSED]}
+              short_practice: {type: boolean}
     Classroom:
       type: object
       additionalProperties: false
@@ -4261,6 +4488,18 @@ components:
             propertyNames: {format: uuid}
             additionalProperties: {"$ref":"#/components/schemas/Uuid"}
   responses:
+    PersonalDocument:
+      description: 个人文书摘要与最新版本
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/PersonalDocument"}
+    PersonalSnapshot:
+      description: 个人文书快照及强版本标签
+      headers:
+        ETag: {$ref: "#/components/headers/DraftETag"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/PersonalSnapshot"}
     BadRequest:
       description: "字段或头部不合法，或幂等接口缺少 Idempotency-Key。"
       content:

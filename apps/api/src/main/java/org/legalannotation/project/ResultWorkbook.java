@@ -9,7 +9,9 @@ import tools.jackson.databind.JsonNode;
 // 输入和 JSON 下载共用同一份校验过的快照。原文号、图中号和 UUID 分开保存，矩阵以图中号查图。
 final class ResultWorkbook {
     static final int MATRIX_WIDTH = 16383; // XFD 以内，首列保留行名
-    private final Export data;
+    private final JsonNode graph;
+    private final JsonNode layout;
+    private final String text;
     private final XlsxBook book;
     private final Map<String,String> units = new LinkedHashMap<>();
     private final Map<String,String> display = new LinkedHashMap<>();
@@ -17,20 +19,42 @@ final class ResultWorkbook {
     private final Map<String,Integer> columns = new HashMap<>();
     private final Map<String,TreeMap<Integer,String>> rows = new HashMap<>();
 
-    private ResultWorkbook(Export data, XlsxBook book) {
-        this.data = data;
+    private ResultWorkbook(JsonNode graph, JsonNode layout, String text, XlsxBook book) {
+        this.graph = graph;
+        this.layout = layout;
+        this.text = text;
         this.book = book;
-        for (var unit : data.graph().get("units")) units.put(id(unit),unit.get("name").asString());
+        for (var unit : graph.get("units")) units.put(id(unit),unit.get("name").asString());
         numberSpans();
         int r = 0;
-        for (var edge : data.graph().get("relations")) display.put(id(edge),"R"+ ++r);
+        for (var edge : graph.get("relations")) display.put(id(edge),"R"+ ++r);
         for (String key : display.keySet()) columns.put(key,columns.size());
     }
 
     static byte[] generate(Export data) {
         try (var book = new XlsxBook()) {
-            var export = new ResultWorkbook(data,book);
-            export.notes();
+            var export = new ResultWorkbook(data.graph(),data.layout(),data.document().text(),book);
+            export.notes(data);
+            export.body();
+            export.elements();
+            export.relations();
+            export.matrix();
+            return book.finish();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    static byte[] generatePersonal(String title, PersonalController.Snapshot snapshot) {
+        try (var book = new XlsxBook()) {
+            var export = new ResultWorkbook(snapshot.graph(),snapshot.layout(),snapshot.text(),book);
+            book.sheet("说明",new int[]{24,96},"个人标注","内容与核对方法");
+            book.cells("文书",title);
+            book.cells("版本",snapshot.revision());
+            book.cells("文书 ID",snapshot.document_id());
+            book.cells("坐标","UTF-16 区间包含起点、不含终点。");
+            book.cells("矩阵","箭头从行指向列，无向成员双向列出。");
+            export.writeUnits();
             export.body();
             export.elements();
             export.relations();
@@ -45,8 +69,8 @@ final class ResultWorkbook {
 
     private void numberSpans() {
         int p = 0, n = 0;
-        var order = data.layout().get("order");
-        for (var span : data.graph().get("spans")) {
+        var order = layout.get("order");
+        for (var span : graph.get("spans")) {
             if (span.get("kind").asString().equals("proposition")) {
                 original.put(id(span),"P"+ ++p);
                 if (order==null) display.put(id(span),"P"+p);
@@ -55,7 +79,7 @@ final class ResultWorkbook {
         if (order!=null) order.forEach(key -> display.put(key.asString(),"P"+(display.size()+1)));
     }
 
-    private void notes() throws IOException {
+    private void notes(Export data) throws IOException {
         var result = data.result();
         var doc = data.document();
         book.sheet("说明",new int[]{24,96},"定稿信息","内容与核对方法");
@@ -77,13 +101,16 @@ final class ResultWorkbook {
         book.cells("编号","P 为命题，N 为非命题，R 为关系。原文号按出现顺序排列，图中号对应签发时的显示顺序。");
         book.cells("矩阵","按图中号查行列。箭头从行指向列，无向成员双向列出。空白表示无直接连接。非命题不参与。");
         book.cells("嵌套","用参数 ID 回查要素或关系。组合、同一保留成员次序，无推理方向。多元与嵌套以关系明细为准。");
+        writeUnits();
+    }
+
+    private void writeUnits() throws IOException {
         book.sheet("单元",new int[]{42,56},"单元 ID","单元名称");
         for (var unit : units.entrySet()) book.cells(unit.getKey(),unit.getValue());
     }
 
     private void body() throws IOException {
         book.sheet("全文",new int[]{10,12,12,98},"片号","起点","终点","冻结正文");
-        var text = data.document().text();
         int piece = 0;
         for (int start=0; start<text.length();) {
             int end = nextEnd(text,start,text.length());
@@ -106,13 +133,12 @@ final class ResultWorkbook {
     private void elements() throws IOException {
         book.sheet("要素",new int[]{11,11,14,30,22,11,11,9,42,42,70},
                 "原文号","图中号","标签","标签路径","单元","起点","终点","片号","要素 ID","单元 ID","区间全文");
-        for (var span : data.graph().get("spans")) {
+        for (var span : graph.get("spans")) {
             String key = id(span);
             String unit = span.get("unit_id").asString(null);
             String label = span.get("label").asString();
             int start = span.get("start").asInt(), end = span.get("end").asInt();
             int piece = 0;
-            String text = data.document().text();
             for (int offset=start; offset<end;) {
                 int next = nextEnd(text,offset,end);
                 book.prose(text.substring(offset,next),original.get(key),display.get(key),label,path(label,unit),
@@ -131,7 +157,7 @@ final class ResultWorkbook {
     private void relations() throws IOException {
         book.sheet("关系明细",new int[]{12,12,20,12,16,14,42,42,42},
                 "图中号","类型","单元","参数序号","角色","参数图中号","关系 ID","参数 ID","单元 ID");
-        for (var edge : data.graph().get("relations")) {
+        for (var edge : graph.get("relations")) {
             String unit = edge.get("unit_id").asString();
             String type = edge.get("type").asString();
             int i = 0;

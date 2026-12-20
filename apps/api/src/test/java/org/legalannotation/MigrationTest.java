@@ -58,14 +58,14 @@ class MigrationTest {
     void migratesCoreTablesOnlyOnce(@Autowired Flyway flyway, @Autowired JdbcClient jdbc) {
         flyway.validate();
         assertThat(jdbc.sql("SELECT version FROM runtime_schema WHERE success").query(String.class).single())
-                .isEqualTo("25");
+                .isEqualTo("27");
         assertThat(flyway.info().applied()).extracting(m -> m.getVersion().toString())
-                .contains("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25");
+                .contains("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.sql("""
                 select count(*) from pg_tables
                 where schemaname = 'public' and tablename <> 'flyway_schema_history'
-                """).query(Integer.class).single()).isEqualTo(48);
+                """).query(Integer.class).single()).isEqualTo(52);
         assertThat(jdbc.sql("""
                 select count(*) from pg_constraint
                 where conrelid = 'projects'::regclass and conname = 'projects_active_status_consistent'

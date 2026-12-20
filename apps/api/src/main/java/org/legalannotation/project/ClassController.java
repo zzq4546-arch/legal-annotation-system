@@ -91,6 +91,9 @@ class ClassController {
     @Transactional
     Roster change(@PathVariable UUID project, @PathVariable UUID id, @RequestBody JsonNode body) {
         var teacher = access.writer(project);
+        db.sql("SELECT id FROM classes WHERE project_id=? AND teacher_id=? AND id=? FOR UPDATE")
+                .param(project).param(teacher.user()).param(id).query(UUID.class).optional()
+                .orElseThrow(ProjectError::missing);
         var current = roster(teacher, id);
         var change = Change.parse(body);
         // 已达目标的网络重试只读回当前名单。退班再入班后，旧请求不能撤销新决定。

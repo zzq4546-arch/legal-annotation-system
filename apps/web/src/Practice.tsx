@@ -10,6 +10,7 @@ import type { SettingsTab } from './SettingsDialog'
 export type Example = {
   example_id: string; title: string; opens_at: string; closes_at: string
   retry_limit: number | null
+  short_practice?: boolean
   availability: 'UPCOMING' | 'OPEN' | 'CLOSED'
   release_policy: 'AFTER_SUBMISSION' | 'AFTER_CLOSE'
 }
@@ -19,6 +20,7 @@ const states = { UPCOMING: '未开放', OPEN: '开放中', CLOSED: '已截止' }
 export function ExampleInfo({ item }: { item: Example }) {
   return <div>
     <strong>{item.title}</strong>
+    {item.short_practice && <small>支持方向短练</small>}
     <small>{states[item.availability]} · {item.release_policy === 'AFTER_CLOSE' ? '截止后反馈' : '提交后反馈'}</small>
     <small>{item.retry_limit === null ? '不限重试次数' : '允许重试 ' + item.retry_limit + ' 次'}</small>
     <small>{new Date(item.opens_at).toLocaleString()} 至 {new Date(item.closes_at).toLocaleString()}</small>
@@ -153,7 +155,7 @@ function OpenExample({ item, close, setDirty }: OpenProps) {
         : <Reading material={material} />)}
     </section>
     {material && attempt
-      ? <AttemptWorkspace id={attempt} original={material.text} setDirty={setDirty} done={() => start('')} />
+      ? <AttemptWorkspace id={attempt} short={item.short_practice} original={material.text} setDirty={setDirty} done={() => start('')} />
       : <PracticeHistory item={item} canEnter={!!material} start={start} />}
   </>
 }

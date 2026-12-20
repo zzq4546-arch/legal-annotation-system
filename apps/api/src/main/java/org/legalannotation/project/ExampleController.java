@@ -14,7 +14,7 @@ import tools.jackson.databind.JsonNode;
 @RequestMapping("/api/v1")
 class ExampleController {
     record Summary(UUID example_id, String title, Instant opens_at, Instant closes_at,
-                   String release_policy, String availability, Integer retry_limit) {}
+                   String release_policy, String availability, Integer retry_limit, boolean short_practice) {}
 
     private final JdbcClient db;
     private final ProjectAccess access;
@@ -63,7 +63,7 @@ class ExampleController {
         var query = db.sql("""
                 SELECT x.id,x.title,x.opens_at,x.closes_at,x.release_policy,
                     CASE WHEN statement_timestamp()<x.opens_at THEN 'UPCOMING'
-                         WHEN statement_timestamp()>=x.closes_at THEN 'CLOSED' ELSE 'OPEN' END,x.retry_limit
+                         WHEN statement_timestamp()>=x.closes_at THEN 'CLOSED' ELSE 'OPEN' END,x.retry_limit,x.starter_graph IS NOT NULL
                 FROM examples x JOIN classes c ON c.id=x.class_id
                 WHERE x.project_id=:project AND c.teacher_id=:teacher AND c.id=:room
                 ORDER BY x.published_at DESC,x.id LIMIT :size OFFSET :skip
@@ -75,7 +75,7 @@ class ExampleController {
     @GetMapping("/practice/classes/{room}/examples")
     Page<Summary> list(@AuthenticationPrincipal Identity user, @PathVariable UUID room, @ModelAttribute PageQuery page) {
         var query = db.sql("""
-                SELECT x.id,x.title,x.opens_at,x.closes_at,x.release_policy,x.availability,e.retry_limit FROM student_examples x
+                SELECT x.id,x.title,x.opens_at,x.closes_at,x.release_policy,x.availability,e.retry_limit,e.starter_graph IS NOT NULL FROM student_examples x
                 JOIN examples e ON e.id=x.id
                 WHERE x.class_id=:room AND x.student_id=:student
                 ORDER BY x.opens_at DESC,x.batch_id,x.position LIMIT :size OFFSET :skip
@@ -85,7 +85,7 @@ class ExampleController {
 
     private Page<Summary> summaries(JdbcClient.StatementSpec query, PageQuery page) {
         return page.fetch(query,(r,i) -> new Summary(r.getObject(1,UUID.class),r.getString(2),
-                r.getTimestamp(3).toInstant(),r.getTimestamp(4).toInstant(),r.getString(5),r.getString(6),r.getObject(7,Integer.class)));
+                r.getTimestamp(3).toInstant(),r.getTimestamp(4).toInstant(),r.getString(5),r.getString(6),r.getObject(7,Integer.class),r.getBoolean(8)));
     }
 
     @GetMapping("/practice/examples/{id}")

@@ -82,7 +82,7 @@ async function prepare({ method, data, key, headers: extra, signal }: Options) {
 
 // 草稿还要读取响应头里的 ETag。普通接口继续用下方的 api 直接拿到数据。
 export async function projectRequest(project: string | null, path: string, options: Options = {}) {
-  const prefix = project === null ? '/practice' : '/projects/' + project
+  const prefix = project !== null ? '/projects/' + project : path.startsWith('/personal/') ? '' : '/practice'
   const response = await request(prefix + path, await prepare(options))
   if (response.status === 401) window.dispatchEvent(new Event('session-expired'))
   if (!response.ok) {

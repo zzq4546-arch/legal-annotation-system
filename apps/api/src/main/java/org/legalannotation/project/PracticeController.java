@@ -58,6 +58,7 @@ class PracticeController {
         var tag = DraftTag.requireExisting(request);
         if (!id.equals(tag.progress())) throw PracticeAttempts.conflict();
         var edit = PracticeEdit.validate(body,source.example());
+        source.checkGivenPropositions(edit);
         var mapping = PracticeMapping.derive(source.text(),edit.text());
         return response(attempts.update(user,tag,edit,mapping));
     }

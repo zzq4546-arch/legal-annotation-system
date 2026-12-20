@@ -6,12 +6,13 @@ import { SegmentEditor } from './SegmentEditor'
 import { LabelEditor } from './LabelEditor'
 import { RelationEditor } from './RelationEditor'
 import { incomplete } from './labels'
+import { Diagram } from './Diagram'
 import { omissions, type Source } from './segments'
 import { replaceText } from './practiceEdit'
 import type { DraftContent } from './projectApi'
 import type { Draft } from './draftApi'
 
-type Props = { id: string; done: () => void; original: string; setDirty: (dirty: boolean) => void }
+type Props = { id: string; short?: boolean; done: () => void; original: string; setDirty: (dirty: boolean) => void }
 type EditProps = Props & {
   draft: DraftState; value: DraftContent; choose: (latest: Draft, keepCopy: boolean) => void
 }
@@ -51,8 +52,40 @@ export function AttemptWorkspace(props: Props) {
   if (draft.rejection) return <section role="alert">{draft.rejection}<button onClick={props.done}>查看练习历史</button></section>
   return <div className="segmentation">
     {draft.base?.manual_only && <small>上次保存的正文或区间无法可靠对应原文，需人工反馈。</small>}
-    {draft.value && <PracticeEditor key={key} {...props} draft={draft} value={draft.value} setDirty={editText} choose={choose}/>}
+    {draft.value && <EditorChoice key={key} {...props} draft={draft} value={draft.value} setDirty={editText} choose={choose}/>}
   </div>
+}
+
+function EditorChoice(props: EditProps) {
+  return props.short ? <ShortPractice {...props}/> : <PracticeEditor {...props}/>
+}
+
+function ShortPractice({ draft, value, original, id, done, choose, setDirty }: EditProps) {
+  const graph = value.graph
+  const [busy, setBusy] = useState(false)
+  const source = { text: original, reasoning_span: { start: 0, end: original.length } }
+  const propositions = graph.spans.filter(span => span.kind === 'proposition')
+  function connect(from: typeof propositions[number], to: typeof propositions[number]) {
+    const relation = { id: crypto.randomUUID(), type: 'S' as const, unit_id: from.unit_id!, args: [from.id, to.id] }
+    draft.change({ ...value, graph: { ...graph, relations: [relation] } })
+  }
+  return <>
+    <DraftPanel draft={draft} outdated={false} text={original} choose={choose} phase="RELATING"/>
+    <fieldset disabled={draft.locked || busy}>
+      <legend>选择支持方向</legend>
+      <ol>{propositions.map(span => <li key={span.id}>{original.slice(span.start, span.end)}</li>)}</ol>
+      <div className="actions">{propositions.map((from,index) => {
+        const to = propositions[1-index]
+        return <button type="button" key={from.id} aria-pressed={graph.relations[0]?.args[0] === from.id}
+          onClick={() => connect(from,to)}>命题 {index+1} 支持命题 {2-index}</button>
+      })}</div>
+      <Diagram source={source} value={value}/>
+    </fieldset>
+    <div className="submission-end" tabIndex={-1} aria-label="提交区">
+      {graph.relations.length === 1 && <PracticeSubmit draft={draft} id={id} done={done}
+        lock={state => { setBusy(state); setDirty(state) }}/>}
+    </div>
+  </>
 }
 
 function PracticeEditor({ draft, value, original, id, done, setDirty: editing, choose }: EditProps) {
