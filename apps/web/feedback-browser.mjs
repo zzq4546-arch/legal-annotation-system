@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { begin, load, request, write } from './practice-browser.mjs'
+import { begin, load, localDate, request, write } from './practice-browser.mjs'
 
 const click = (page,name) => page.getByRole('button',{name,exact:true}).click()
 const see = (page,text) => page.getByText(text,{exact:true}).first().waitFor()
@@ -36,13 +36,17 @@ async function publishTen({page,teacher}) {
   assert.equal(new Set(results.map(r=>r.result_id)).size,10)
   for (const result of results) await page.locator('input[value="'+result.result_id+'"]').check()
   await page.getByLabel('练习名称').fill('十题')
+  // 标注员页面使用冻结时钟，发布窗口须以服务器所在的真实时间为准。
+  await page.getByLabel('开放时间').fill(localDate(-3600000))
+  await page.getByLabel('截止时间').fill(localDate(86400000))
   await page.getByLabel('允许重试次数').fill('1')
   const sent = page.waitForResponse(r=>r.url().endsWith('/examples') && r.request().method()==='POST')
   page.once('dialog',d=>d.accept())
   await click(page,'确认发布练习')
   const response = await sent
-  assert.equal(response.status(),201)
-  const { example_ids } = await response.json()
+  const body = await response.json()
+  assert.equal(response.status(),201,body.message)
+  const { example_ids } = body
   assert.equal(example_ids.length,10)
   await see(page,'十题 · 10')
   return example_ids

@@ -6,6 +6,11 @@ const click = (page, name) => page.getByRole('button', { name, exact: true }).cl
 const see = (page, text) => page.getByText(text, { exact: true }).first().waitFor()
 const copy = '甲🙂。乙。'
 
+export function localDate(ms) {
+  const value = new Date(Date.now() + ms)
+  return new Date(value.getTime() - value.getTimezoneOffset()*60000).toISOString().slice(0,16)
+}
+
 export async function request(page, path, status, method = 'GET', data, tag, key) {
   const headers = {}
   if (method !== 'GET') headers['X-CSRF-Token'] = (await (await page.request.get(root+'/auth/csrf')).json()).token

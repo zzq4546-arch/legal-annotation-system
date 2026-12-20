@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { checkFeedback } from './feedback-browser.mjs'
-import { begin, checkAttempts, enroll } from './practice-browser.mjs'
+import { begin, checkAttempts, enroll, localDate } from './practice-browser.mjs'
 import { client } from './workflow-api.mjs'
 
 const click = (page, name) => page.getByRole('button', { name, exact: true }).first().click()
@@ -35,11 +35,6 @@ async function publishInBrowser(page, room, results) {
   await page.getByText('已向「秋季一班」发布 2 份练习。').waitFor()
   await page.getByText('说理练习 · 1', {exact:true}).waitFor()
   return { text, batch: await sent.promise }
-}
-
-function localDate(ms) {
-  const value = new Date(Date.now() + ms)
-  return new Date(value.getTime() - value.getTimezoneOffset()*60000).toISOString().slice(0,16)
 }
 
 async function checkWindow(teacher, room, results, student, db) {
