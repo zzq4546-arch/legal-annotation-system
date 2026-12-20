@@ -38,6 +38,7 @@ function App() {
   const [createProject, setCreateProject] = useState(false)
   const layer = useLayer(settings !== null)
   const returnFocus = useRef<HTMLElement | null>(null)
+  const invitationUrl = location.href
   const userId = user?.user_id ?? 'visitor'
   const route = parseSpaceRoute(hash)
   const resolved = resolveSpace(route, user)
@@ -91,7 +92,17 @@ function App() {
     setHash(location.hash)
   }
 
-  const publicPage = PublicRoute({ user })
+  async function openJoinedProject(projectId: string, expectedUser: string) {
+    const next = await reload()
+    if (location.href !== invitationUrl) return
+    if (!next || next.user_id !== expectedUser || !next.projects.some(project => project.project_id === projectId)) {
+      throw new SessionError('暂时无法打开项目，请检查当前账号后重试。')
+    }
+    window.history.replaceState(null, '', '/#/projects/' + projectId)
+    setHash(location.hash)
+  }
+
+  const publicPage = PublicRoute({ user, initializing: session.initializing, onJoined: openJoinedProject })
   if (publicPage) return <PreferencesProvider key={userId} userId={userId}>{publicPage}</PreferencesProvider>
   return <PreferencesProvider key={userId} userId={userId}>
     <AppSurface user={user} busy={busy} notice={notice || resolved.denied} selected={selected} select={select} onReload={reload}

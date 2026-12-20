@@ -91,6 +91,7 @@ export function useSession() {
   return {
     user,
     busy: phase !== 'ready',
+    initializing: phase === 'initializing',
     notice,
     login: (credentials: api.Credentials) => submit(() => api.login(credentials)),
     logout: () => submit(api.logout),
