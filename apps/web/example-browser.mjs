@@ -97,8 +97,11 @@ export async function checkExamples(context) {
   await student.getByText('说理练习 · 1',{exact:true}).waitFor()
   const list = (await read(device,path)).items
   assert.equal(list.length,6)
-  for (const item of list) assert.deepEqual(Object.keys(item).sort(),
-    ['availability','closes_at','example_id','opens_at','release_policy','retry_limit','title'])
+  for (const item of list) {
+    assert.deepEqual(Object.keys(item).sort(),
+      ['availability','closes_at','example_id','opens_at','release_policy','retry_limit','short_practice','title'])
+    assert.equal(item.short_practice,false)
+  }
   const end = list.find(item=>item.example_id===closed).closes_at
   await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(end)-Date.now()+50)))
   await read(student,'/examples/'+closed,404)
